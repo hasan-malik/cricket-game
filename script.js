@@ -427,12 +427,25 @@ const DELIVERY_TYPES = [
 // so it scales per delivery: the yorker's 0.35s window is tighter than the
 // 0.48s of the others at every tier.
 const TIERS = [
-  { runs: 6, minScore: 93, text: "Perfectly timed", color: "#ffe58a", band: "rgba(255,229,138,0.78)" },
-  { runs: 4, minScore: 82, text: "Timed sweetly",   color: "#97f4b8", band: "rgba(151,244,184,0.50)" },
-  { runs: 2, minScore: 62, text: "Decent timing",   color: "#ffb450", band: "rgba(255,180,80,0.45)" },
-  { runs: 1, minScore: 30, text: "Mistimed single", color: "#ff8a5c", band: "rgba(255,138,92,0.42)" },
-  { runs: 0, minScore: 0,  text: "Poor timing",     color: "#ff6464", band: "rgba(255,100,100,0.55)" },
+  { runs: 6, minScore: 93, banner: "SIX!", text: "Perfectly timed", color: "#ffe58a", band: "rgba(255,229,138,0.78)" },
+  { runs: 4, minScore: 82, banner: "FOUR!", text: "Timed sweetly",   color: "#97f4b8", band: "rgba(151,244,184,0.50)" },
+  { runs: 2, minScore: 62, banner: "2",     text: "Decent timing",   color: "#ffb450", band: "rgba(255,180,80,0.45)" },
+  { runs: 1, minScore: 30, banner: "1",     text: "Mistimed single", color: "#ff8a5c", band: "rgba(255,138,92,0.42)" },
+  { runs: 0, minScore: 0,  banner: "DOT",   text: "Poor timing",     color: "#ff6464", band: "rgba(255,100,100,0.55)" },
 ];
+
+// Banner for a run value, derived from TIERS so there is no second copy of
+// "6 means SIX!" anywhere in the file.
+const RUN_BANNER = Object.fromEntries(TIERS.map(t => [t.runs, t.banner]));
+
+// Playing down the wrong line is the one outcome timing does not decide, so it
+// gets its own wording — declared once, used by both the banner and the log.
+const WRONG_SIDE = {
+  banner:   "WRONG SIDE",
+  text:     "Wrong side · nicked for 1",
+  missText: "Wrong side",   // when the timing was too poor to even nick it
+  color:  "#9fb0c0",     // the meter marker greys out; your timing wasn't the problem
+};
 
 // |offsetNorm| edges for each tier. Since score = (1 − |offsetNorm|) × 100,
 // a tier's outer edge sits at (100 − minScore) / 100.
@@ -675,6 +688,7 @@ function spawnBall() {
   ball = chooseDelivery();
   GAME.shotTimingScore = null;
   GAME.shotTimingOffsetNorm = 0;
+  GAME.shotWrongSide = false;
   updateHud();
 }
 
@@ -772,6 +786,10 @@ function judgeShot(side) {
   const timing = computeTiming(pressTime, ball.type);
   GAME.shotTimingScore = timing.score;
   GAME.shotTimingOffsetNorm = timing.offsetNorm;
+  // The meter plots timing alone, so a perfectly timed shot on the WRONG side
+  // would otherwise sit in the six band while paying one. Flag it so the
+  // marker and the banner can both say what actually went wrong.
+  GAME.shotWrongSide = side !== ball.type.preferredSide;
 
   ball.judged = true;
   ball.shotSide = side;
@@ -780,10 +798,10 @@ function judgeShot(side) {
     // Wrong side: timing good enough for 2+ still nicks a single, but no
     // boundary scoring. Derived from TIERS so it tracks the run cascade.
     if (tierForScore(timing.score).runs >= 2) {
-      resolveConnected(side, 1, "Wrong side · nicked for 1");
+      resolveConnected(side, 1, WRONG_SIDE.text, WRONG_SIDE.banner);
     } else {
       ball.pendingResult = "miss";
-      ball.pendingText = "Wrong side";
+      ball.pendingText = WRONG_SIDE.missText;
     }
     return;
   }
@@ -808,7 +826,7 @@ function judgeShot(side) {
 // mistime drops short and square, which is exactly where the ring is standing,
 // while a well-struck one carries over them. Nothing is rolled: the shot flies
 // to a real spot and is caught only if somebody is there.
-function resolveConnected(side, runs, text) {
+function resolveConnected(side, runs, text, banner) {
   const landing = shotLanding(side, runs);
   launchHit(runs, runs <= 2, landing);
   const fielder = landing.dist < 1.0 ? fielderAt(landing) : null;
@@ -817,7 +835,7 @@ function resolveConnected(side, runs, text) {
     ball.catchAt = fieldPos(fielder.angle, fielder.dist);
     return;
   }
-  resolveRuns(runs, text);
+  resolveRuns(runs, text, banner);
 }
 
 function rotateStrike() {
@@ -826,7 +844,7 @@ function rotateStrike() {
   GAME.nonStrikerIdx = tmp;
 }
 
-function resolveRuns(runs, text) {
+function resolveRuns(runs, text, banner) {
   GAME.batterRuns[GAME.strikerIdx]  += runs;
   GAME.batterBalls[GAME.strikerIdx] += 1;
   if (runs === 4) GAME.batterFours[GAME.strikerIdx] += 1;
@@ -839,10 +857,10 @@ function resolveRuns(runs, text) {
   if (runs % 2 === 1)       rotateStrike();  // odd runs cross the batsmen
   if (GAME.balls % 6 === 0) rotateStrike();  // end of over always rotates
   updateHud();
-  if (!runs) postMessage("DOT", "#f5f7fb", 0.9);
-  else if (runs === 6) postMessage("SIX!", "#ffe58a", 1.2);
-  else if (runs === 4) postMessage("FOUR!", "#97f4b8", 1.1);
-  else postMessage(`${runs}`, "#f5f7fb", 0.9);
+  const tier = TIERS.find(t => t.runs === runs);
+  postMessage(banner ?? RUN_BANNER[runs] ?? String(runs),
+              banner ? WRONG_SIDE.color : (tier?.color ?? "#f5f7fb"),
+              runs >= 4 ? 1.2 : 0.9);
   maybeFinish();
 }
 
@@ -1393,7 +1411,15 @@ function drawCenterText() {
   const a = clamp(GAME.messageTimer / 1.2, 0, 1);
   ctx.save(); ctx.globalAlpha = a; ctx.textAlign = "center";
   ctx.font = "900 50px Inter, sans-serif"; ctx.fillStyle = GAME.messageColor;
-  ctx.fillText(GAME.message, W / 2, 136); ctx.restore();
+  ctx.fillText(GAME.message, W / 2, 136);
+  // Why it happened. This was already being written on every ball and then
+  // thrown away, which is what made a perfectly timed 1 run so baffling.
+  if (GAME.lastBallText) {
+    ctx.font = "600 17px Inter, sans-serif";
+    ctx.fillStyle = "rgba(247,250,252,0.78)";
+    ctx.fillText(GAME.lastBallText, W / 2, 164);
+  }
+  ctx.restore();
 }
 
 function drawKeyHUD() {
@@ -1448,7 +1474,7 @@ function drawTimingMeterRight() {
       ctx.font = "700 10px Inter, sans-serif";
       ctx.textAlign = "center";
       ctx.fillStyle = b.tier === TIERS[0] ? "#1a1a1a" : "rgba(247,250,252,0.85)";
-      ctx.fillText(b.tier.runs > 0 ? String(b.tier.runs) : "DOT", cx, y + bh / 2 + 3.5);
+      ctx.fillText(b.tier.runs > 0 ? String(b.tier.runs) : b.tier.banner, cx, y + bh / 2 + 3.5);
     }
   }
 
@@ -1457,8 +1483,11 @@ function drawTimingMeterRight() {
   let markerColor = "#ffffff";
 
   if (GAME.shotTimingScore !== null) {
-    markerNorm  = GAME.shotTimingOffsetNorm;
-    markerColor = tierForNorm(markerNorm).color;
+    markerNorm = GAME.shotTimingOffsetNorm;
+    // The meter reads timing only. If the side was wrong the timing may have
+    // been perfect and still paid one, so grey the marker out rather than let
+    // it sit in the six band claiming a boundary you never had.
+    markerColor = GAME.shotWrongSide ? WRONG_SIDE.color : tierForNorm(markerNorm).color;
   } else if (ball && !ball.hit && GAME.practiceMode) {
     const timing = computeTiming(ball.elapsed, ball.type);
     markerNorm = timing.offsetNorm;
