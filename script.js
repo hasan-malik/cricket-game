@@ -1275,11 +1275,14 @@ function drawBowler() {
   ctx.beginPath();
   ctx.moveTo(0, -28); ctx.lineTo(-28, swingArm);
   ctx.moveTo(0, -28); ctx.lineTo(28, bowlArm); ctx.stroke();
-  // Short sleeves in the team's second colour, laid over the top of each arm.
-  ctx.strokeStyle = bowlingTeam().accent; ctx.lineWidth = 9;
+  // Sleeves anchored to the top corners of the jersey square, which is drawn
+  // at x -15..15, y -40..10 — so the shoulder seams sit at (±15, -38).
+  const SH_X = 15, SH_Y = -38, SLV = 0.34;
+  ctx.strokeStyle = bowlingTeam().accent; ctx.lineWidth = 10;
   ctx.beginPath();
-  ctx.moveTo(0, -28); ctx.lineTo(-11, lerp(-28, swingArm, 0.39));
-  ctx.moveTo(0, -28); ctx.lineTo(11, lerp(-28, bowlArm, 0.39)); ctx.stroke();
+  ctx.moveTo(-SH_X, SH_Y); ctx.lineTo(lerp(-SH_X, -28, SLV), lerp(SH_Y, swingArm, SLV));
+  ctx.moveTo(SH_X, SH_Y);  ctx.lineTo(lerp(SH_X, 28, SLV),  lerp(SH_Y, bowlArm, SLV));
+  ctx.stroke();
   ctx.strokeStyle = "#102235"; ctx.lineWidth = 8;
   ctx.beginPath();
   ctx.moveTo(0, 10); ctx.lineTo(-20, 52 + Math.sin(performance.now() / 140) * 8);
@@ -1307,11 +1310,17 @@ function drawBatsman() {
   ctx.beginPath();
   ctx.moveTo(0, -50); ctx.lineTo(backArmX, -18);
   ctx.moveTo(0, -50); ctx.lineTo(frontArmX, -23); ctx.stroke();
-  // Short sleeves in the team's second colour, laid over the top of each arm.
-  ctx.strokeStyle = battingTeam().accent; ctx.lineWidth = 10;
+  // Sleeves hang off the top corners of the jersey square — the shoulders —
+  // rather than sprouting from the middle of the stick figure. The jersey is
+  // drawn at x -20..20, y -70..-22, so the seams sit at (±20, -68).
+  const SHOULDER_X = 20, SHOULDER_Y = -68, SLEEVE = 0.34;
+  ctx.strokeStyle = battingTeam().accent; ctx.lineWidth = 12;
   ctx.beginPath();
-  ctx.moveTo(0, -50); ctx.lineTo(backArmX * 0.42, lerp(-50, -18, 0.42));
-  ctx.moveTo(0, -50); ctx.lineTo(frontArmX * 0.42, lerp(-50, -23, 0.42)); ctx.stroke();
+  ctx.moveTo(-SHOULDER_X, SHOULDER_Y);
+  ctx.lineTo(lerp(-SHOULDER_X, backArmX, SLEEVE), lerp(SHOULDER_Y, -18, SLEEVE));
+  ctx.moveTo(SHOULDER_X, SHOULDER_Y);
+  ctx.lineTo(lerp(SHOULDER_X, frontArmX, SLEEVE), lerp(SHOULDER_Y, -23, SLEEVE));
+  ctx.stroke();
   ctx.strokeStyle = "#13263b"; ctx.lineWidth = 9;
   ctx.beginPath();
   ctx.moveTo(0, -12); ctx.lineTo(-16 + frontStep * 0.2, 42);
