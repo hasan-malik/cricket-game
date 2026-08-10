@@ -187,7 +187,9 @@ function fieldPos(angle, dist) {
   return {
     x: pitch.centerX + across * reach,
     y: base.groundY - depth * 300 - dist * 40,
-    scale: clamp(1 - dist * 0.45, 0.4, 1),
+    // 1.9 lifts the small fielder sketch up to the same build as the bowler,
+    // then distance shrinks the deep men.
+    scale: clamp(1.15 - dist * 0.63, 0.4, 1.15) * 1.9,
   };
 }
 
@@ -506,6 +508,14 @@ function project(progress, lateral = 0, height = 0) {
     halfWidth,
     scale,
   };
+}
+
+// People get a gentler scale than strict perspective. A true 1/z divide puts
+// the bowler at 0.41 against the batsman's 1.0, which reads as a toy rather
+// than a man twenty metres away. Compressing the range keeps the depth cue
+// without losing him. The pitch, creases and stumps stay honest.
+function figureScale(progress) {
+  return lerp(0.68, 1.12, depthT(progress));
 }
 
 // Vertical flight, in stump-heights. Two parabolas joined at the bounce:
@@ -1231,9 +1241,9 @@ function drawFielders() {
 
 function drawBowler() {
   const run = ball ? easeInOutSine(clamp(ball.t * 0.82, 0, 1)) : easeInOutSine(clamp(1 - spawnCooldown / 1.05, 0, 1));
-  // Perspective size at the bowler's end. Without this he is drawn nearly
-  // full height twenty metres away and looms over the crowd.
-  const s = project(0.02).scale;
+  // Sized for readability at the bowler's end, not strict perspective —
+  // see figureScale(). Without any scaling at all he looms over the crowd.
+  const s = figureScale(0.02);
   const x = pitch.centerX + Math.sin(performance.now() / 180) * 4;
   const y = pitch.bowlerY + run * 18 * s;
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
