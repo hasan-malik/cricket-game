@@ -19,21 +19,22 @@ const W = canvas.width;
 const H = canvas.height;
 
 // The sides you can pick from, strongest first. `code` is the HUD label,
-// `color` is the jersey the canvas paints on the batsman and bowler.
+// `color` is the shirt the canvas paints and `accent` is the sleeve trim.
 const TEAMS = [
-  { code: "IND", name: "India",        color: "#2f6fd0" },
-  { code: "AUS", name: "Australia",    color: "#f2c200" },
-  { code: "ENG", name: "England",      color: "#16305c" },
-  { code: "PAK", name: "Pakistan",     color: "#1e6b35" },
-  { code: "NZ",  name: "New Zealand",  color: "#1c1c1c" },
-  { code: "SA",  name: "South Africa", color: "#0f9d58" },
-  { code: "SL",  name: "Sri Lanka",    color: "#214e8a" },
-  { code: "BAN", name: "Bangladesh",   color: "#00694a" },
-  { code: "WI",  name: "West Indies",  color: "#7a1f2b" },
-  { code: "AFG", name: "Afghanistan",  color: "#5aa9e6" },
-  { code: "ZIM", name: "Zimbabwe",     color: "#c8102e" },
-  { code: "IRE", name: "Ireland",      color: "#2ecc71" },
+  { code: "IND", name: "India",         color: "#2f6fd0", accent: "#f5a623" },
+  { code: "AUS", name: "Australia",     color: "#f2c200", accent: "#146b3a" },
+  { code: "ENG", name: "England",       color: "#16305c", accent: "#d92b2b" },
+  { code: "PAK", name: "Pakistan",      color: "#1e6b35", accent: "#f0f0f0" },
+  { code: "NZ", name: "New Zealand",   color: "#1c1c1c", accent: "#d6d6d6" },
+  { code: "SA", name: "South Africa",  color: "#0f9d58", accent: "#f2c200" },
+  { code: "SL", name: "Sri Lanka",     color: "#214e8a", accent: "#f2b705" },
+  { code: "BAN", name: "Bangladesh",    color: "#00694a", accent: "#d62828" },
+  { code: "WI", name: "West Indies",   color: "#7a1f2b", accent: "#f2c200" },
+  { code: "AFG", name: "Afghanistan",   color: "#5aa9e6", accent: "#d92b2b" },
+  { code: "ZIM", name: "Zimbabwe",      color: "#c8102e", accent: "#1d8a4e" },
+  { code: "IRE", name: "Ireland",       color: "#2ecc71", accent: "#16305c" },
 ];
+
 
 // Indices into TEAMS. cycleTeam() is the only thing that writes these, and it
 // never lets them land on the same side.
@@ -191,7 +192,7 @@ function fieldPos(angle, dist) {
 }
 
 let ball = null;
-let spawnCooldown = 1.0;
+let spawnCooldown = 0.7;
 let lastTime = performance.now();
 let flashLeg = 0;
 let flashOff = 0;
@@ -211,69 +212,69 @@ const DELIVERY_TYPES = [
     name: "Inswinger",
     bowler: "pace",
     preferredSide: "leg",
-    idealTime: 0.73,
+    idealTime: 0.6,
     scoringWindow: 0.48,
-    swingCurve: -26,
+    swingCurve: -130,
     bounceLift: 22,
     length: 0.64,
     color1: "#ef5350", color2: "#8d1010",
-    desc: "tailing into the pads",
+    desc: "hooping into the pads",
   },
   {
     name: "Outswinger",
     bowler: "pace",
     preferredSide: "off",
-    idealTime: 0.75,
+    idealTime: 0.62,
     scoringWindow: 0.48,
-    swingCurve: 26,
+    swingCurve: 130,
     bounceLift: 22,
     length: 0.64,
     color1: "#ef5350", color2: "#8d1010",
-    desc: "shaping away outside off",
+    desc: "swinging hard across you",
   },
   {
     name: "Yorker",
     bowler: "pace",
     preferredSide: "leg",
-    idealTime: 0.63,
+    idealTime: 0.52,
     scoringWindow: 0.35,
-    swingCurve: 3,
+    swingCurve: 20,
     bounceLift: 6,
     length: 0.8,
     color1: "#ff7b54", color2: "#92211d",
-    desc: "very full at the toes",
+    desc: "arrowing in at the toes",
   },
   {
     name: "Bouncer",
     bowler: "pace",
     preferredSide: "off",
-    idealTime: 0.84,
+    idealTime: 0.68,
     scoringWindow: 0.48,
-    swingCurve: 22,
-    bounceLift: 52,
+    swingCurve: 60,
+    bounceLift: 49,
     length: 0.44,
     color1: "#ff5c5c", color2: "#7a0d0d",
-    desc: "climbing sharply",
+    desc: "rearing at your throat",
   },
   {
     name: "Reverse Swing",
     bowler: "pace",
     preferredSide: "leg",
-    idealTime: 0.7,
+    idealTime: 0.58,
     scoringWindow: 0.38,
-    swingCurve: -18,
+    swingCurve: -160,
     bounceLift: 14,
     length: 0.74,
     color1: "#b4463c", color2: "#5a0f0f",
-    desc: "hooping in late",
+    desc: "hooping in late and fast",
   },
   {
     name: "Off Cutter",
     bowler: "pace",
     preferredSide: "leg",
-    idealTime: 0.8,
+    idealTime: 0.65,
     scoringWindow: 0.44,
-    swingCurve: -22,
+    swingCurve: -85,
     bounceLift: 24,
     length: 0.62,
     color1: "#d9584f", color2: "#6e1414",
@@ -283,25 +284,42 @@ const DELIVERY_TYPES = [
     name: "Leg Cutter",
     bowler: "pace",
     preferredSide: "off",
-    idealTime: 0.82,
+    idealTime: 0.66,
     scoringWindow: 0.44,
-    swingCurve: 22,
+    swingCurve: 85,
     bounceLift: 24,
     length: 0.62,
     color1: "#d9584f", color2: "#6e1414",
-    desc: "seaming away late",
+    desc: "spitting away off the seam",
   },
   {
     name: "Slower Ball",
     bowler: "pace",
     preferredSide: "off",
-    idealTime: 0.96,
+    idealTime: 0.78,
     scoringWindow: 0.46,
-    swingCurve: 12,
-    bounceLift: 26,
+    swingCurve: 50,
+    bounceLift: 25,
     length: 0.56,
     color1: "#ef5350", color2: "#8d1010",
     desc: "dipping out of the hand",
+  },
+
+  {
+    // Never pitches, so there is no kick and no bounce to read - just a
+    // beachball at waist height. Huge scoring window makes it the easiest ball
+    // in the game, and `weight` keeps it to roughly one every twenty balls.
+    name: "Full Toss",
+    bowler: "pace",
+    weight: 0.45,
+    preferredSide: "leg",
+    idealTime: 0.66,
+    scoringWindow: 0.7,
+    swingCurve: 30,
+    bounceLift: 0,
+    length: 1,
+    color1: "#ff9e9e", color2: "#c2413f",
+    desc: "no bounce - free hit",
   },
 
   // ── Spin ── bowled in the spin overs
@@ -309,45 +327,45 @@ const DELIVERY_TYPES = [
     name: "Off Break",
     bowler: "spin",
     preferredSide: "leg",
-    idealTime: 1.02,
+    idealTime: 0.76,
     scoringWindow: 0.52,
-    swingCurve: -19,
+    swingCurve: -165,
     bounceLift: 24,
     length: 0.66,
     color1: "#b5603c", color2: "#5c2410",
-    desc: "gripping and turning in",
+    desc: "ripping back square",
   },
   {
     name: "Leg Break",
     bowler: "spin",
     preferredSide: "off",
-    idealTime: 1.05,
+    idealTime: 0.78,
     scoringWindow: 0.52,
-    swingCurve: 21,
-    bounceLift: 26,
+    swingCurve: 175,
+    bounceLift: 24,
     length: 0.65,
     color1: "#c06a42", color2: "#63290f",
-    desc: "drifting, then spitting away",
+    desc: "spitting away past the edge",
   },
   {
     name: "Googly",
     bowler: "spin",
     preferredSide: "leg",
-    idealTime: 1.08,
+    idealTime: 0.8,
     scoringWindow: 0.5,
-    swingCurve: -9,
+    swingCurve: -155,
     bounceLift: 22,
     length: 0.68,
     color1: "#a85838", color2: "#55210e",
-    desc: "out of the back of the hand",
+    desc: "the wrong'un, turning back in",
   },
   {
     name: "Doosra",
     bowler: "spin",
     preferredSide: "off",
-    idealTime: 1.06,
+    idealTime: 0.79,
     scoringWindow: 0.5,
-    swingCurve: 9,
+    swingCurve: 155,
     bounceLift: 22,
     length: 0.67,
     color1: "#bd6f4a", color2: "#612a12",
@@ -357,39 +375,40 @@ const DELIVERY_TYPES = [
     name: "Top Spinner",
     bowler: "spin",
     preferredSide: "leg",
-    idealTime: 0.98,
+    idealTime: 0.74,
     scoringWindow: 0.54,
-    swingCurve: 2,
+    swingCurve: 24,
     bounceLift: 34,
     length: 0.7,
     color1: "#c9784e", color2: "#6b2f14",
-    desc: "looping in with steep bounce",
+    desc: "no turn, but it climbs",
   },
   {
     name: "Arm Ball",
     bowler: "spin",
     preferredSide: "off",
-    idealTime: 1.0,
+    idealTime: 0.75,
     scoringWindow: 0.5,
-    swingCurve: 5,
-    bounceLift: 16,
+    swingCurve: 28,
+    bounceLift: 17,
     length: 0.72,
     color1: "#ad5c3a", color2: "#58230f",
-    desc: "sliding on with the arm",
+    desc: "skidding straight on",
   },
   {
     name: "Carrom Ball",
     bowler: "spin",
     preferredSide: "off",
-    idealTime: 1.1,
+    idealTime: 0.82,
     scoringWindow: 0.48,
-    swingCurve: 13,
+    swingCurve: 165,
     bounceLift: 24,
     length: 0.64,
     color1: "#b26449", color2: "#5a2612",
     desc: "flicked out of the fingers",
   },
 ];
+
 
 
 // ── Scoring tiers ────────────────────────────────────────────────────────────
@@ -473,7 +492,7 @@ function easeInOutSine(t) { return -(Math.cos(Math.PI * t) - 1) / 2; }
 //   height    in stump-heights; 1.0 is the top of the stumps
 // `y` is where the ball is drawn, `groundY` is the turf directly beneath it —
 // the gap between those two is the whole illusion.
-const HEIGHT_PX = 50;   // screen pixels per stump-height at the striker's end
+const HEIGHT_PX = 68;   // screen pixels per stump-height at the striker's end
 
 function project(progress, lateral = 0, height = 0) {
   const t = depthT(progress);
@@ -501,6 +520,27 @@ const BASE_LIFT      = 22;   // the bounceLift that means "normal seam bounce"
 
 function releaseVelocity(type) {
   return (0.5 * FLIGHT_GRAVITY * type.length * type.length - RELEASE_HEIGHT) / type.length;
+}
+
+// ── Lateral path ─────────────────────────────────────────────────────────────
+// The ball ALWAYS arrives at `aim`, however violently it moved to get there.
+// That decoupling is what lets swing and spin be enormous without changing how
+// often the stumps are threatened — `aim` alone decides that. A third of the
+// movement drifts through the air, the rest snaps off the pitch, which is what
+// makes it dart rather than curve lazily.
+// How wide of the stumps a bowler sprays it. The stumps are 11 units either
+// side of middle, so the share of balls that threaten them is 11/spread —
+// spinners are far more accurate, which is what makes missing one so costly.
+const AIM_SPREAD = { pace: 27.5, spin: 15.5 };   // -> 40% pace, 71% spin
+const AIR_SHARE  = 0.35;  // fraction of the movement that happens pre-bounce
+
+function lateralAt(b, p) {
+  const L = b.type.length;
+  // A full toss never pitches, so there is no kick — all of it drifts.
+  if (L >= 1) return b.aim - b.type.swingCurve * (1 - easeInOutSine(clamp(p, 0, 1)));
+  const air = easeInOutSine(clamp(p / L, 0, 1)) * AIR_SHARE;
+  const off = easeOutCubic(clamp((p - L) / (1 - L), 0, 1)) * (1 - AIR_SHARE);
+  return b.aim - b.type.swingCurve * (1 - air - off);
 }
 
 function ballHeight(type, p) {
@@ -568,7 +608,7 @@ function resetGame() {
   wicketAnim.active = false;
   wicketAnim.pieces = [];
   ball = null;
-  spawnCooldown = 1.0;
+  spawnCooldown = 0.7;
   GAME.paused = false;
   GAME.finishResult = null;
   GAME.strikerIdx     = 0;
@@ -592,15 +632,17 @@ function postMessage(text, color = "#ffffff", duration = 1.0) {
 }
 
 function chooseDelivery() {
+  // Weighted pick, so the rubbish ball stays a treat rather than a staple.
   const book = repertoire(currentBowler().type);
-  const type = book[Math.floor(Math.random() * book.length)];
+  const total = book.reduce((s, d) => s + (d.weight ?? 1), 0);
+  let r = Math.random() * total;
+  const type = book.find(d => (r -= (d.weight ?? 1)) <= 0) ?? book[book.length - 1];
   return {
     type,
     t: 0,
     elapsed: 0,
     releaseTime: performance.now() / 1000,
-    startLateral: rand(-10, 10),
-    targetLateral: rand(-25, 25),
+    aim: rand(-AIM_SPREAD[type.bowler], AIM_SPREAD[type.bowler]),   // where it arrives
     x: pitch.centerX,
     y: pitch.topY,
     worldLateral: 0,
@@ -819,7 +861,7 @@ function resolveWicket(text, hitX, hitY, kind = "bowled") {
   if (kind === "bowled") startWicketAnimation(hitX, hitY);
   else                   addImpact(hitX, hitY, 14, "255,120,120");
   ball = null;
-  spawnCooldown = 1.15;
+  spawnCooldown = 0.85;
   maybeFinish();
 }
 
@@ -836,7 +878,7 @@ function resolveMiss(text, played = true) {
   } else {
     resolveRuns(0, `${text} · ${played ? "beaten" : "dot ball"}`);
     ball = null;
-    spawnCooldown = 0.92;
+    spawnCooldown = 0.55;
   }
 }
 
@@ -934,7 +976,7 @@ function updateBall(dt) {
     }
     if (ball.life <= 0 || ball.x < -200 || ball.x > W + 200 || ball.y > H + 120) {
       ball = null;
-      spawnCooldown = 1.0;
+      spawnCooldown = 0.7;
     }
     return;
   }
@@ -944,10 +986,7 @@ function updateBall(dt) {
   ball.t = clamp(ball.elapsed / fullTravelTime, 0, 1.12);
 
   const p = clamp(ball.t, 0, 1.1);
-  // Lateral movement accrues smoothly across the flight, so `swingCurve` IS
-  // the deviation the ball arrives with — nothing to do with where it pitches.
-  const swing = ball.type.swingCurve * easeInOutSine(clamp(p, 0, 1));
-  ball.worldLateral = lerp(ball.startLateral, ball.targetLateral, p) + swing;
+  ball.worldLateral = lateralAt(ball, p);
   ball.height = ballHeight(ball.type, p);
 
   const pos = project(p, ball.worldLateral, ball.height);
@@ -959,7 +998,7 @@ function updateBall(dt) {
   ball.seamRot += 15 * dt;
   addTrail(ball.x, ball.y, ball.radius * 0.55);
 
-  if (!ball.justBounced && p >= ball.type.length) {
+  if (!ball.justBounced && p >= ball.type.length && ball.type.length < 1) {
     ball.justBounced = true;
     const spot = project(ball.type.length, ball.worldLateral);
     addImpact(spot.x, spot.groundY, 14, "214,176,124");
@@ -979,7 +1018,7 @@ function updateBall(dt) {
       resolveMiss("Left it", false);
     } else {
       ball = null;
-      spawnCooldown = 0.92;
+      spawnCooldown = 0.55;
     }
   }
 }
@@ -1203,9 +1242,17 @@ function drawBowler() {
   ctx.fillStyle = "#f2c59d"; ctx.beginPath(); ctx.arc(0, -58, 16, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = bowlingTeam().color; ctx.fillRect(-15, -40, 30, 50);
   ctx.beginPath(); ctx.moveTo(0, -40); ctx.lineTo(0, 10); ctx.stroke();
+  const swingArm = -10 + Math.sin(performance.now() / 140) * 7;
+  const bowlArm  = -22 - arm * 40;
   ctx.beginPath();
-  ctx.moveTo(0, -28); ctx.lineTo(-28, -10 + Math.sin(performance.now() / 140) * 7);
-  ctx.moveTo(0, -28); ctx.lineTo(28, -22 - arm * 40); ctx.stroke();
+  ctx.moveTo(0, -28); ctx.lineTo(-28, swingArm);
+  ctx.moveTo(0, -28); ctx.lineTo(28, bowlArm); ctx.stroke();
+  // Short sleeves in the team's second colour, laid over the top of each arm.
+  ctx.strokeStyle = bowlingTeam().accent; ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.moveTo(0, -28); ctx.lineTo(-11, lerp(-28, swingArm, 0.39));
+  ctx.moveTo(0, -28); ctx.lineTo(11, lerp(-28, bowlArm, 0.39)); ctx.stroke();
+  ctx.strokeStyle = "#102235"; ctx.lineWidth = 8;
   ctx.beginPath();
   ctx.moveTo(0, 10); ctx.lineTo(-20, 52 + Math.sin(performance.now() / 140) * 8);
   ctx.moveTo(0, 10); ctx.lineTo(20, 52 - Math.sin(performance.now() / 140) * 8); ctx.stroke();
@@ -1228,9 +1275,16 @@ function drawBatsman() {
   ctx.fillStyle = "#efc39a"; ctx.beginPath(); ctx.arc(0, -86, 16, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = battingTeam().color; ctx.fillRect(-20, -70, 40, 48);
   ctx.beginPath(); ctx.moveTo(0, -56); ctx.lineTo(bodyLean * 0.2, -12); ctx.stroke();
+  const backArmX = -22 + bodyLean * 0.15, frontArmX = 22 + bodyLean * 0.3;
   ctx.beginPath();
-  ctx.moveTo(0, -50); ctx.lineTo(-22 + bodyLean * 0.15, -18);
-  ctx.moveTo(0, -50); ctx.lineTo(22 + bodyLean * 0.3, -23); ctx.stroke();
+  ctx.moveTo(0, -50); ctx.lineTo(backArmX, -18);
+  ctx.moveTo(0, -50); ctx.lineTo(frontArmX, -23); ctx.stroke();
+  // Short sleeves in the team's second colour, laid over the top of each arm.
+  ctx.strokeStyle = battingTeam().accent; ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(0, -50); ctx.lineTo(backArmX * 0.42, lerp(-50, -18, 0.42));
+  ctx.moveTo(0, -50); ctx.lineTo(frontArmX * 0.42, lerp(-50, -23, 0.42)); ctx.stroke();
+  ctx.strokeStyle = "#13263b"; ctx.lineWidth = 9;
   ctx.beginPath();
   ctx.moveTo(0, -12); ctx.lineTo(-16 + frontStep * 0.2, 42);
   ctx.moveTo(0, -12); ctx.lineTo(18 + frontStep, 44); ctx.stroke();
