@@ -19,14 +19,21 @@ You can also tap the **LEG SIDE** / **OFF SIDE** buttons on mobile, click the **
 
 ## Scoring
 
-| Timing | Runs |
-|--------|------|
-| Perfect | 6 |
-| Slight early / slight late | 4 |
-| Early / late | 2 |
-| Very mistimed | 1 |
-| Wrong side (ball hitting stumps) | Wicket |
-| Wrong side (ball missing stumps) | 1 run (nicked) |
+Every shot is graded on a 0–100 timing score, and the score picks the payout:
+
+| Timing score | Runs |
+|--------------|------|
+| 93+ | 6 |
+| 82–92 | 4 |
+| 62–81 | 2 |
+| 30–61 | 1 |
+| under 30 | dot |
+| Wrong side, timing worth 2+ | 1 run (nicked) |
+| Wrong side, worse than that, ball hitting stumps | Wicket |
+
+These thresholds live in the `TIERS` table at the top of `script.js`. It is the
+only place scoring is defined — the timing meter draws its bands from the same
+table, so raising a threshold tightens the window and redraws the meter together.
 
 ## Delivery types
 
@@ -39,12 +46,10 @@ You can also tap the **LEG SIDE** / **OFF SIDE** buttons on mobile, click the **
 
 ## Timing meter
 
-The vertical meter on the right shows where your shot landed:
-- **EARLY** (red) — too soon
-- **SLIGHT EARLY** (orange) — a touch early
-- **PERFECT** (yellow) — ideal timing
-- **SLIGHT LATE** (orange) — a touch late
-- **LATE** (red) — too slow
+The vertical meter on the right is a payout ladder. Each band is labelled with
+the runs it pays, symmetric about the yellow **6** band in the middle — early is
+above it, late is below, and the outermost **DOT** bands score nothing. The
+marker dot is coloured to match the band it lands in.
 
 In practice mode, a live blue marker tracks the current timing window as the ball travels.
 

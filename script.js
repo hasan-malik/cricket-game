@@ -147,6 +147,51 @@ const DELIVERY_TYPES = [
   },
 ];
 
+// ── Scoring tiers ────────────────────────────────────────────────────────────
+// SINGLE SOURCE OF TRUTH for shot outcomes. `minScore` is the lowest timing
+// score (0–100) that still pays `runs`; tiers are ordered best-first and the
+// last one must be minScore 0 so every score matches something.
+//
+// The run cascade in judgeShot(), the timing-meter band sizes, the band
+// colours and the marker colour are ALL derived from this table. Tighten a
+// window by raising a minScore and the meter redraws to match automatically —
+// there is nothing else to keep in sync.
+//
+// Real-time width of a tier = (100 − minScore)/100 × scoringWindow × 2,
+// so it scales per delivery: the yorker's 0.35s window is tighter than the
+// 0.48s of the others at every tier.
+const TIERS = [
+  { runs: 6, minScore: 93, text: "Perfectly timed", color: "#ffe58a", band: "rgba(255,229,138,0.78)" },
+  { runs: 4, minScore: 82, text: "Timed sweetly",   color: "#97f4b8", band: "rgba(151,244,184,0.50)" },
+  { runs: 2, minScore: 62, text: "Decent timing",   color: "#ffb450", band: "rgba(255,180,80,0.45)" },
+  { runs: 1, minScore: 30, text: "Mistimed single", color: "#ff8a5c", band: "rgba(255,138,92,0.42)" },
+  { runs: 0, minScore: 0,  text: "Poor timing",     color: "#ff6464", band: "rgba(255,100,100,0.55)" },
+];
+
+// |offsetNorm| edges for each tier. Since score = (1 − |offsetNorm|) × 100,
+// a tier's outer edge sits at (100 − minScore) / 100.
+const TIER_EDGES = TIERS.map((tier, i) => ({
+  tier,
+  normLo: i === 0 ? 0 : (100 - TIERS[i - 1].minScore) / 100,
+  normHi: (100 - tier.minScore) / 100,
+}));
+
+// The meter mirrors those edges around a single central top-tier band:
+// worst-early at the top, down through PERFECT, out to worst-late.
+const METER_BANDS = [
+  ...TIER_EDGES.slice(1).reverse().map(e => ({ tier: e.tier, from: -e.normHi, to: -e.normLo })),
+  { tier: TIER_EDGES[0].tier, from: -TIER_EDGES[0].normHi, to: TIER_EDGES[0].normHi },
+  ...TIER_EDGES.slice(1).map(e => ({ tier: e.tier, from: e.normLo, to: e.normHi })),
+];
+
+function tierForScore(score) {
+  return TIERS.find(t => score >= t.minScore);
+}
+
+function tierForNorm(norm) {
+  return tierForScore(Math.round((1 - clamp(Math.abs(norm), 0, 1)) * 100));
+}
+
 function rand(min, max) { return Math.random() * (max - min) + min; }
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function lerp(a, b, t) { return a + (b - a) * t; }
@@ -341,8 +386,9 @@ function judgeShot(side) {
   ball.shotSide = side;
 
   if (side !== ball.type.preferredSide) {
-    // Wrong side: good timing still earns 1 run, but no boundary scoring
-    if (timing.score >= 55) {
+    // Wrong side: timing good enough for 2+ still nicks a single, but no
+    // boundary scoring. Derived from TIERS so it tracks the run cascade.
+    if (tierForScore(timing.score).runs >= 2) {
       resolveRuns(1, "Wrong side · nicked for 1");
       launchHit(side, timing.score / 100, 1, true);
     } else if (wouldHitStumps(ball)) {
@@ -362,23 +408,14 @@ function judgeShot(side) {
     return;
   }
 
-  const s = timing.score;
-  if (s >= 90) {
-    resolveRuns(6, "Perfectly timed");
-    launchHit(side, s / 100, 6, false);
-  } else if (s >= 75) {
-    resolveRuns(4, "Timed sweetly");
-    launchHit(side, s / 100, 4, false);
-  } else if (s >= 55) {
-    resolveRuns(2, "Decent timing");
-    launchHit(side, s / 100, 2, true);
-  } else if (s >= 35) {
-    resolveRuns(1, "Mistimed single");
-    launchHit(side, s / 100, 1, true);
-  } else {
+  const tier = tierForScore(timing.score);
+  if (tier.runs === 0) {
     ball.pendingResult = "dot";
-    ball.pendingText = "Poor timing";
+    ball.pendingText = tier.text;
+    return;
   }
+  resolveRuns(tier.runs, tier.text);
+  launchHit(side, timing.score / 100, tier.runs, tier.runs <= 2);
 }
 
 function rotateStrike() {
@@ -900,39 +937,24 @@ function drawTimingMeterRight() {
   ctx.fillText("TIMING", boxX + (trackW + 32) / 2, boxY + 20);
   ctx.fillText("METER", boxX + (trackW + 32) / 2, boxY + 34);
 
-  // Band definitions
-  const bands = [
-    { label: "EARLY",        color: "rgba(255,100,100,0.55)",  frac: 0.30 },
-    { label: "SLIGHT EARLY", color: "rgba(255,180,80,0.45)",   frac: 0.15 },
-    { label: "PERFECT",      color: "rgba(255,229,138,0.75)",  frac: 0.10 },
-    { label: "SLIGHT LATE",  color: "rgba(255,180,80,0.45)",   frac: 0.15 },
-    { label: "LATE",         color: "rgba(255,100,100,0.55)",  frac: 0.30 },
-  ];
-
-  // Draw bands
-  let bandY = trackY;
-  const bandRects = [];
-  for (const band of bands) {
-    const bh = trackH * band.frac;
-    ctx.fillStyle = band.color;
-    roundRect(ctx, trackX, bandY, trackW, bh, 6);
-    ctx.fill();
-    bandRects.push({ y: bandY, h: bh, label: band.label });
-    bandY += bh;
-  }
-
-  // Band labels
-  ctx.font = "700 9px Inter, sans-serif";
-  ctx.textAlign = "center";
-  const cx = trackX + trackW / 2;
-  for (const r of bandRects) {
-    ctx.fillStyle = r.label === "PERFECT" ? "#1a1a1a" : "rgba(247,250,252,0.85)";
-    ctx.fillText(r.label, cx, r.y + r.h / 2 + 3.5);
-  }
-
   // Map offsetNorm (-1 early, 0 perfect, +1 late) → Y within track
-  function normToY(norm) {
-    return trackY + ((norm + 1) / 2) * trackH;
+  const normToY = (norm) => trackY + ((norm + 1) / 2) * trackH;
+  const cx = trackX + trackW / 2;
+
+  // Bands come straight from TIERS, so what the meter shows is by construction
+  // what judgeShot() pays out. Each band is labelled with its run value.
+  for (const b of METER_BANDS) {
+    const y  = normToY(b.from);
+    const bh = normToY(b.to) - y;
+    ctx.fillStyle = b.tier.band;
+    roundRect(ctx, trackX, y, trackW, bh, 6);
+    ctx.fill();
+    if (bh >= 13) {
+      ctx.font = "700 10px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = b.tier === TIERS[0] ? "#1a1a1a" : "rgba(247,250,252,0.85)";
+      ctx.fillText(b.tier.runs > 0 ? String(b.tier.runs) : "DOT", cx, y + bh / 2 + 3.5);
+    }
   }
 
   // Determine what to show
@@ -940,12 +962,8 @@ function drawTimingMeterRight() {
   let markerColor = "#ffffff";
 
   if (GAME.shotTimingScore !== null) {
-    markerNorm = GAME.shotTimingOffsetNorm;
-    if      (markerNorm < -0.65)  markerColor = "#ff6464";
-    else if (markerNorm < -0.25)  markerColor = "#ffb450";
-    else if (markerNorm <=  0.25) markerColor = "#ffe58a";
-    else if (markerNorm <=  0.65) markerColor = "#ffb450";
-    else                          markerColor = "#ff6464";
+    markerNorm  = GAME.shotTimingOffsetNorm;
+    markerColor = tierForNorm(markerNorm).color;
   } else if (ball && !ball.hit && GAME.practiceMode) {
     const timing = computeTiming(ball.elapsed, ball.type);
     markerNorm = timing.offsetNorm;
@@ -974,7 +992,7 @@ function drawVersionTag() {
   ctx.textAlign = "center";
   ctx.font = "700 13px Inter, sans-serif";
   ctx.fillStyle = "rgba(247,250,252,0.45)";
-  ctx.fillText("v25", W / 2, H - 22);
+  ctx.fillText("v26", W / 2, H - 22);
   ctx.restore();
 }
 
