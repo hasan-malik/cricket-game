@@ -4,7 +4,9 @@ A browser-based arcade cricket batting game with a time-based shot system.
 
 ## How to play
 
-Time your shot using the timing meter on the right. Each delivery has a preferred side — watch for the hint above the pitch. Hit on the correct side with good timing to score big.
+Time your shot using the timing meter on the right. Each delivery has a preferred side, and you have to read it off the ball's line and bounce — hit on the correct side with good timing to score big.
+
+Turn on **practice mode** (P) and the delivery is named for you above the pitch, with its preferred side spelled out. In a real innings you're on your own.
 
 ### Controls
 

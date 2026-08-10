@@ -94,7 +94,6 @@ const DELIVERY_TYPES = [
     preferredSide: "leg",
     idealTime: 0.73,
     scoringWindow: 0.48,
-    wicketWindow: 0.18,
     speed: 650,
     swingCurve: -62,
     bounceLift: 22,
@@ -108,7 +107,6 @@ const DELIVERY_TYPES = [
     preferredSide: "off",
     idealTime: 0.75,
     scoringWindow: 0.48,
-    wicketWindow: 0.18,
     speed: 660,
     swingCurve: 62,
     bounceLift: 22,
@@ -122,7 +120,6 @@ const DELIVERY_TYPES = [
     preferredSide: "leg",
     idealTime: 0.63,
     scoringWindow: 0.35,
-    wicketWindow: 0.16,
     speed: 770,
     swingCurve: 14,
     bounceLift: 4,
@@ -136,7 +133,6 @@ const DELIVERY_TYPES = [
     preferredSide: "off",
     idealTime: 0.84,
     scoringWindow: 0.48,
-    wicketWindow: 0.18,
     speed: 705,
     swingCurve: 25,
     bounceLift: 52,
@@ -391,26 +387,22 @@ function judgeShot(side) {
     if (tierForScore(timing.score).runs >= 2) {
       resolveRuns(1, "Wrong side · nicked for 1");
       launchHit(side, timing.score / 100, 1, true);
-    } else if (wouldHitStumps(ball)) {
-      resolveWicket("Wrong side · bowled", ball.x, ball.y);
     } else {
-      ball.pendingResult = "dot";
+      ball.pendingResult = "miss";
       ball.pendingText = "Wrong side";
     }
     return;
   }
 
   if (timing.absDelta > ball.type.scoringWindow) {
-    ball.pendingResult = wouldHitStumps(ball) && timing.absDelta > ball.type.wicketWindow
-      ? "wicket"
-      : "dot";
+    ball.pendingResult = "miss";
     ball.pendingText = timing.delta < 0 ? "Too early" : "Too late";
     return;
   }
 
   const tier = tierForScore(timing.score);
   if (tier.runs === 0) {
-    ball.pendingResult = "dot";
+    ball.pendingResult = "miss";
     ball.pendingText = tier.text;
     return;
   }
@@ -461,6 +453,21 @@ function resolveWicket(text, hitX, hitY) {
   ball = null;
   spawnCooldown = 1.15;
   maybeFinish();
+}
+
+// The bat missed — swung too early, too late, on the wrong side, or never
+// swung at all. All that's left is whether the ball carries on into the
+// stumps, and that can only be asked HERE, once the ball has actually got
+// there. Asking it at press time (which is what judgeShot used to do) always
+// answered "no", because the ball was still halfway up the pitch.
+function resolveMiss(text, played = true) {
+  if (wouldHitStumps(ball)) {
+    resolveWicket(`${text} · bowled`, ball.x, ball.y);
+  } else {
+    resolveRuns(0, `${text} · ${played ? "beaten" : "dot ball"}`);
+    ball = null;
+    spawnCooldown = 0.92;
+  }
 }
 
 function maybeFinish() {
@@ -585,23 +592,11 @@ function updateBall(dt) {
         ball = null;
         return;
       }
-      if (ball.pendingResult === "wicket") {
-        resolveWicket(ball.pendingText + " · bowled", ball.x, ball.y);
-      } else {
-        resolveRuns(0, ball.pendingText + " · dot ball");
-        ball = null;
-        spawnCooldown = 0.92;
-      }
+      resolveMiss(ball.pendingText);
     } else if (!ball.judged) {
       GAME.shotTimingScore = 0;
       GAME.shotTimingOffsetNorm = 1;
-      if (wouldHitStumps(ball)) {
-        resolveWicket("Left it on the stumps", ball.x, ball.y);
-      } else {
-        resolveRuns(0, "Too late · dot ball");
-        ball = null;
-        spawnCooldown = 0.92;
-      }
+      resolveMiss("Left it", false);
     } else {
       ball = null;
       spawnCooldown = 0.92;
@@ -879,7 +874,9 @@ function drawShotZones() {
 }
 
 function drawDeliveryBadge() {
-  if (!ball) return;
+  // Practice-mode only: naming the delivery gives away both the correct side
+  // and roughly when to swing, so in a real innings you have to read the ball.
+  if (!ball || !GAME.practiceMode) return;
   ctx.fillStyle = "rgba(6,16,25,0.34)";
   roundRect(ctx, W / 2 - 140, 18, 280, 62, 16); ctx.fill();
   ctx.textAlign = "center"; ctx.fillStyle = "#f7fafc";
@@ -992,7 +989,7 @@ function drawVersionTag() {
   ctx.textAlign = "center";
   ctx.font = "700 13px Inter, sans-serif";
   ctx.fillStyle = "rgba(247,250,252,0.45)";
-  ctx.fillText("v26", W / 2, H - 22);
+  ctx.fillText("v27", W / 2, H - 22);
   ctx.restore();
 }
 
