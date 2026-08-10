@@ -260,6 +260,21 @@ button {
 }
 .panel-actions > button { flex: 1; }
 
+.bowler-display .bowler-name {
+  display: block;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.bowler-display .bowler-kind {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 /* Team steppers — same flex geometry as .panel-actions, so each picker lands
    exactly under the button above it. The VS is absolutely positioned into the
    10px gap so it costs no layout width. */

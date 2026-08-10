@@ -6,6 +6,7 @@ const oversValue    = document.getElementById("oversValue");
 const ballsValue    = document.getElementById("ballsValue");
 const lastBallValue = document.getElementById("lastBallValue");
 const batsmenValue  = document.getElementById("batsmenValue");
+const bowlerValue   = document.getElementById("bowlerValue");
 const overlay       = document.getElementById("overlay");
 const legBtn        = document.getElementById("legBtn");
 const offBtn        = document.getElementById("offBtn");
@@ -79,6 +80,7 @@ const GAME = {
   confetti: [],
   trails: [],
   fieldMarkers: [],
+  pitchMarks: [],
   shotTimingScore: null,
   shotTimingOffsetNorm: 0,   // -1 early, 0 perfect, +1 late
   practiceMode: false,
@@ -92,21 +94,37 @@ const GAME = {
   batterFours: [0, 0, 0, 0, 0],
   batterSixes: [0, 0, 0, 0, 0],
   battedOut:   [false, false, false, false, false],
+  dismissals:  [null, null, null, null, null],
 };
 
 const pitch = {
   topY: 196,
-  bottomY: 688,
+  bottomY: 712,
   centerX: W / 2,
-  widthTop: 98,
-  widthBottom: 340,
-  batterY: 604,
+  widthTop: 88,
+  widthBottom: 372,
   bowlerY: 176,
 };
 
+// Where things sit along the pitch. 0 = release, 1 = the keeper's gloves.
+const BAT_PROGRESS   = 0.86;    // the striker's feet
+const STUMP_PROGRESS = 0.925;   // the striker's stumps
+
+// Camera. The screen position of a point uses a real 1/z perspective divide
+// rather than a straight lerp, so the far half of the pitch compresses towards
+// the bowler and the near half spreads out. That shallow angle is what makes
+// vertical movement — the bounce — actually readable.
+const CAM_NEAR = 2.0;   // camera-to-keeper distance, in pitch lengths
+const CAM_SPAN = 2.0;   // how long the pitch is in those same units
+
+function depthT(progress) {
+  const zNear = CAM_NEAR, zFar = CAM_NEAR + CAM_SPAN;
+  const z = CAM_NEAR + (1 - progress) * CAM_SPAN;
+  return (1 / z - 1 / zFar) / (1 / zNear - 1 / zFar);
+}
+
 const striker = {
   x: pitch.centerX,
-  y: pitch.batterY,
   swingSide: null,
   swingTimer: 0,
   poseTime: 0,
@@ -118,66 +136,259 @@ const wicketAnim = {
   pieces: [],
 };
 
+// ── The field ────────────────────────────────────────────────────────────────
+// Nine fielders in polar coordinates around the striker: `angle` in degrees
+// where 0 is straight down the ground and negative is leg side (screen left),
+// `dist` as a fraction of the way to the boundary. Catches are not a dice roll
+// — a shot flies to a real spot and is caught only if somebody is standing
+// there, so how far you hit it is what decides your fate.
+const FIELDERS = [
+  { name: "mid-on",   angle: -26, dist: 0.46 },   // in close, leg side
+  { name: "long-on",  angle: -30, dist: 0.90 },   // deep, screen left
+  { name: "long-off", angle:  30, dist: 0.90 },   // deep, screen right
+];
+
+// Only three of them, so each covers a decent arc — otherwise nothing would
+// ever carry to hand. Catches stay uncommon because the gaps are enormous.
+const CATCH_ANGLE = 10;     // degrees either side a fielder can reach
+const CATCH_DIST  = 0.07;   // and how far up/down the ground
+
+// How far and how square a shot flies, keyed off the tier it earned. Time it
+// and it carries over everyone; mistime it and it loops up square, dropping
+// short — which is exactly where the ring is standing. There are deliberate
+// gaps between fielders, so landing in the ring is a risk, not a sentence.
+const SHOT_CARRY  = { 6: [1.08, 1.32], 4: [0.98, 1.14], 2: [0.58, 0.86], 1: [0.30, 0.54] };
+const SHOT_SPREAD = { 6: [4, 32],      4: [6, 42],      2: [8, 56],      1: [14, 66] };
+
+function shotLanding(side, runs) {
+  const sign = side === "leg" ? -1 : 1;
+  const [d0, d1] = SHOT_CARRY[runs]  ?? SHOT_CARRY[1];
+  const [a0, a1] = SHOT_SPREAD[runs] ?? SHOT_SPREAD[1];
+  return { angle: sign * rand(a0, a1), dist: rand(d0, d1) };
+}
+
+function fielderAt(landing) {
+  return FIELDERS.find(f =>
+    Math.abs(f.angle - landing.angle) <= CATCH_ANGLE &&
+    Math.abs(f.dist  - landing.dist)  <= CATCH_DIST) || null;
+}
+
+// Project a polar field position to the screen. The batsman is the origin and
+// the outfield fans out and up towards the boundary rope.
+function fieldPos(angle, dist) {
+  const base = project(BAT_PROGRESS);
+  const rad = (angle * Math.PI) / 180;
+  const reach = 640;
+  const depth = Math.cos(rad) * dist;
+  const across = Math.sin(rad) * dist;
+  return {
+    x: pitch.centerX + across * reach,
+    y: base.groundY - depth * 300 - dist * 40,
+    scale: clamp(1 - dist * 0.45, 0.4, 1),
+  };
+}
+
 let ball = null;
 let spawnCooldown = 1.0;
 let lastTime = performance.now();
 let flashLeg = 0;
 let flashOff = 0;
 
+// Every delivery in the bowler's book. Reading the fields:
+//   idealTime     when to swing, in seconds after release — also sets the
+//                 flight length, so a bigger number literally arrives slower
+//   scoringWindow timing tolerance; the SIX window is 0.15 × this (see TIERS)
+//   swingCurve    lateral movement, negative = towards leg, positive = off
+//   length        where it pitches, 0 = bowler's end, 1 = the stumps
+//   bounceLift    how much it climbs off the pitch
+//   color1/2      ball colour — the only pre-bounce tell once practice mode
+//                 is off, so it marks the FAMILY, not the individual ball
 const DELIVERY_TYPES = [
+  // ── Seam & swing ── bowled in the pace overs
   {
     name: "Inswinger",
+    bowler: "pace",
     preferredSide: "leg",
     idealTime: 0.73,
     scoringWindow: 0.48,
-    speed: 650,
-    swingCurve: -62,
+    swingCurve: -26,
     bounceLift: 22,
-    length: 0.82,
-    color1: "#ef5350",
-    color2: "#8d1010",
+    length: 0.64,
+    color1: "#ef5350", color2: "#8d1010",
     desc: "tailing into the pads",
   },
   {
     name: "Outswinger",
+    bowler: "pace",
     preferredSide: "off",
     idealTime: 0.75,
     scoringWindow: 0.48,
-    speed: 660,
-    swingCurve: 62,
+    swingCurve: 26,
     bounceLift: 22,
-    length: 0.82,
-    color1: "#ef5350",
-    color2: "#8d1010",
+    length: 0.64,
+    color1: "#ef5350", color2: "#8d1010",
     desc: "shaping away outside off",
   },
   {
     name: "Yorker",
+    bowler: "pace",
     preferredSide: "leg",
     idealTime: 0.63,
     scoringWindow: 0.35,
-    speed: 770,
-    swingCurve: 14,
-    bounceLift: 4,
-    length: 0.94,
-    color1: "#ff7b54",
-    color2: "#92211d",
+    swingCurve: 3,
+    bounceLift: 6,
+    length: 0.8,
+    color1: "#ff7b54", color2: "#92211d",
     desc: "very full at the toes",
   },
   {
     name: "Bouncer",
+    bowler: "pace",
     preferredSide: "off",
     idealTime: 0.84,
     scoringWindow: 0.48,
-    speed: 705,
-    swingCurve: 25,
+    swingCurve: 22,
     bounceLift: 52,
-    length: 0.67,
-    color1: "#ff5c5c",
-    color2: "#7a0d0d",
+    length: 0.44,
+    color1: "#ff5c5c", color2: "#7a0d0d",
     desc: "climbing sharply",
   },
+  {
+    name: "Reverse Swing",
+    bowler: "pace",
+    preferredSide: "leg",
+    idealTime: 0.7,
+    scoringWindow: 0.38,
+    swingCurve: -18,
+    bounceLift: 14,
+    length: 0.74,
+    color1: "#b4463c", color2: "#5a0f0f",
+    desc: "hooping in late",
+  },
+  {
+    name: "Off Cutter",
+    bowler: "pace",
+    preferredSide: "leg",
+    idealTime: 0.8,
+    scoringWindow: 0.44,
+    swingCurve: -22,
+    bounceLift: 24,
+    length: 0.62,
+    color1: "#d9584f", color2: "#6e1414",
+    desc: "cutting back off the seam",
+  },
+  {
+    name: "Leg Cutter",
+    bowler: "pace",
+    preferredSide: "off",
+    idealTime: 0.82,
+    scoringWindow: 0.44,
+    swingCurve: 22,
+    bounceLift: 24,
+    length: 0.62,
+    color1: "#d9584f", color2: "#6e1414",
+    desc: "seaming away late",
+  },
+  {
+    name: "Slower Ball",
+    bowler: "pace",
+    preferredSide: "off",
+    idealTime: 0.96,
+    scoringWindow: 0.46,
+    swingCurve: 12,
+    bounceLift: 26,
+    length: 0.56,
+    color1: "#ef5350", color2: "#8d1010",
+    desc: "dipping out of the hand",
+  },
+
+  // ── Spin ── bowled in the spin overs
+  {
+    name: "Off Break",
+    bowler: "spin",
+    preferredSide: "leg",
+    idealTime: 1.02,
+    scoringWindow: 0.52,
+    swingCurve: -19,
+    bounceLift: 24,
+    length: 0.66,
+    color1: "#b5603c", color2: "#5c2410",
+    desc: "gripping and turning in",
+  },
+  {
+    name: "Leg Break",
+    bowler: "spin",
+    preferredSide: "off",
+    idealTime: 1.05,
+    scoringWindow: 0.52,
+    swingCurve: 21,
+    bounceLift: 26,
+    length: 0.65,
+    color1: "#c06a42", color2: "#63290f",
+    desc: "drifting, then spitting away",
+  },
+  {
+    name: "Googly",
+    bowler: "spin",
+    preferredSide: "leg",
+    idealTime: 1.08,
+    scoringWindow: 0.5,
+    swingCurve: -9,
+    bounceLift: 22,
+    length: 0.68,
+    color1: "#a85838", color2: "#55210e",
+    desc: "out of the back of the hand",
+  },
+  {
+    name: "Doosra",
+    bowler: "spin",
+    preferredSide: "off",
+    idealTime: 1.06,
+    scoringWindow: 0.5,
+    swingCurve: 9,
+    bounceLift: 22,
+    length: 0.67,
+    color1: "#bd6f4a", color2: "#612a12",
+    desc: "spinning the other way",
+  },
+  {
+    name: "Top Spinner",
+    bowler: "spin",
+    preferredSide: "leg",
+    idealTime: 0.98,
+    scoringWindow: 0.54,
+    swingCurve: 2,
+    bounceLift: 34,
+    length: 0.7,
+    color1: "#c9784e", color2: "#6b2f14",
+    desc: "looping in with steep bounce",
+  },
+  {
+    name: "Arm Ball",
+    bowler: "spin",
+    preferredSide: "off",
+    idealTime: 1.0,
+    scoringWindow: 0.5,
+    swingCurve: 5,
+    bounceLift: 16,
+    length: 0.72,
+    color1: "#ad5c3a", color2: "#58230f",
+    desc: "sliding on with the arm",
+  },
+  {
+    name: "Carrom Ball",
+    bowler: "spin",
+    preferredSide: "off",
+    idealTime: 1.1,
+    scoringWindow: 0.48,
+    swingCurve: 13,
+    bounceLift: 24,
+    length: 0.64,
+    color1: "#b26449", color2: "#5a2612",
+    desc: "flicked out of the fingers",
+  },
 ];
+
 
 // ── Scoring tiers ────────────────────────────────────────────────────────────
 // SINGLE SOURCE OF TRUTH for shot outcomes. `minScore` is the lowest timing
@@ -224,17 +435,80 @@ function tierForNorm(norm) {
   return tierForScore(Math.round((1 - clamp(Math.abs(norm), 0, 1)) * 100));
 }
 
+// ── The bowling attack ───────────────────────────────────────────────────────
+// One bowler per over, and a bowler only bowls what they can bowl: the pace
+// men get the seam and swing, the spinners get the turn. Which deliveries are
+// available is derived from the `bowler` tag on each type, so adding a new
+// delivery automatically lands in the right attack.
+const BOWLERS = [
+  { name: "Akram",   type: "pace" },
+  { name: "Warne",   type: "spin" },
+  { name: "Ambrose", type: "pace" },
+  { name: "Murali",  type: "spin" },
+  { name: "Steyn",   type: "pace" },
+];
+
+const BOWLER_LABEL = { pace: "pace", spin: "spin" };
+
+function currentBowler() {
+  const over = Math.floor(GAME.balls / 6);
+  return BOWLERS[over % BOWLERS.length];
+}
+
+function repertoire(bowlerType) {
+  return DELIVERY_TYPES.filter(d => d.bowler === bowlerType);
+}
+
 function rand(min, max) { return Math.random() * (max - min) + min; }
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function lerp(a, b, t) { return a + (b - a) * t; }
 function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
 function easeInOutSine(t) { return -(Math.cos(Math.PI * t) - 1) / 2; }
 
-function project(progress, lateral = 0) {
-  const y = lerp(pitch.topY, pitch.bottomY, progress);
-  const halfWidth = lerp(pitch.widthTop, pitch.widthBottom, progress) / 2;
-  const x = pitch.centerX + (lateral / 100) * halfWidth;
-  return { x, y, halfWidth };
+// Project a point on (or above) the pitch to the screen.
+//   progress  0 = bowler's end, 1 = keeper's end
+//   lateral   -100..100 across the pitch
+//   height    in stump-heights; 1.0 is the top of the stumps
+// `y` is where the ball is drawn, `groundY` is the turf directly beneath it —
+// the gap between those two is the whole illusion.
+const HEIGHT_PX = 50;   // screen pixels per stump-height at the striker's end
+
+function project(progress, lateral = 0, height = 0) {
+  const t = depthT(progress);
+  const groundY = lerp(pitch.topY, pitch.bottomY, t);
+  const halfWidth = lerp(pitch.widthTop, pitch.widthBottom, t) / 2;
+  const scale = lerp(0.40, 1.28, t);
+  return {
+    x: pitch.centerX + (lateral / 100) * halfWidth,
+    y: groundY - height * HEIGHT_PX * scale,
+    groundY,
+    halfWidth,
+    scale,
+  };
+}
+
+// Vertical flight, in stump-heights. Two parabolas joined at the bounce:
+// released around head height, falls to the turf exactly at `length`, then
+// kicks back up by however much this delivery climbs. Because the ball must
+// reach zero precisely at `length`, the release velocity is solved for rather
+// than guessed — a fuller ball is pushed down harder out of the hand.
+const RELEASE_HEIGHT = 2.2;
+const FLIGHT_GRAVITY = 8.0;
+const RESTITUTION    = 0.55;
+const BASE_LIFT      = 22;   // the bounceLift that means "normal seam bounce"
+
+function releaseVelocity(type) {
+  return (0.5 * FLIGHT_GRAVITY * type.length * type.length - RELEASE_HEIGHT) / type.length;
+}
+
+function ballHeight(type, p) {
+  const L = type.length;
+  const v0 = releaseVelocity(type);
+  if (p <= L) return Math.max(0, RELEASE_HEIGHT + v0 * p - 0.5 * FLIGHT_GRAVITY * p * p);
+  const impact = Math.abs(v0 - FLIGHT_GRAVITY * L);
+  const vb = impact * RESTITUTION * (type.bounceLift / BASE_LIFT);
+  const dp = p - L;
+  return Math.max(0, vb * dp - 0.5 * FLIGHT_GRAVITY * dp * dp);
 }
 
 function updateHud() {
@@ -245,6 +519,14 @@ function updateHud() {
   ballsValue.textContent = GAME.state === "menu" ? "–/–" : `${GAME.otherTeamScore}/${GAME.otherTeamWickets}`;
   const overSlots = Array.from({ length: 6 }, (_, i) => GAME.currentOverBalls[i] ?? "–");
   lastBallValue.textContent = overSlots.join("  ");
+  if (GAME.state === "menu") {
+    bowlerValue.innerHTML = "–";
+  } else {
+    const b = currentBowler();
+    bowlerValue.innerHTML =
+      `<span class="bowler-name">${escapeHtml(b.name)}</span>` +
+      `<span class="bowler-kind">${BOWLER_LABEL[b.type]}</span>`;
+  }
   if (GAME.state === "menu") {
     batsmenValue.innerHTML = "–";
   } else {
@@ -276,6 +558,7 @@ function resetGame() {
   GAME.confetti = [];
   GAME.trails = [];
   GAME.fieldMarkers = [];
+  GAME.pitchMarks = [];
   GAME.shotTimingScore = null;
   GAME.shotTimingOffsetNorm = 0;
   striker.swingSide = null;
@@ -294,6 +577,7 @@ function resetGame() {
   GAME.batterFours    = [0, 0, 0, 0, 0];
   GAME.batterSixes    = [0, 0, 0, 0, 0];
   GAME.battedOut      = [false, false, false, false, false];
+  GAME.dismissals     = [null, null, null, null, null];
   GAME.state = "playing";
   overlay.classList.remove("show");
   updateHud();
@@ -306,7 +590,8 @@ function postMessage(text, color = "#ffffff", duration = 1.0) {
 }
 
 function chooseDelivery() {
-  const type = DELIVERY_TYPES[Math.floor(Math.random() * DELIVERY_TYPES.length)];
+  const book = repertoire(currentBowler().type);
+  const type = book[Math.floor(Math.random() * book.length)];
   return {
     type,
     t: 0,
@@ -319,7 +604,6 @@ function chooseDelivery() {
     worldLateral: 0,
     radius: 9.2,
     seamRot: rand(0, Math.PI * 2),
-    shadowAlpha: 0.25,
     judged: false,
     hit: false,
     shotSide: null,
@@ -364,18 +648,21 @@ function addConfetti(x, y, count = 16) {
   }
 }
 
-function addFieldMarker(side, power, runs) {
-  const x = side === "leg" ? rand(200, 470) : rand(W - 470, W - 200);
-  const y = rand(395, 565) - power * 0.05;
-  GAME.fieldMarkers.push({ x, y, text: runs === 6 ? "SIX" : "FOUR", life: 1.4, maxLife: 1.4 });
+// Plant the SIX/FOUR shout where the ball actually finished, not at a random
+// spot on that side of the ground.
+function addFieldMarker(spot, runs) {
+  GAME.fieldMarkers.push({
+    x: clamp(spot.x, 90, W - 90), y: clamp(spot.y, 360, H - 140),
+    text: runs === 6 ? "SIX" : "FOUR", life: 1.4, maxLife: 1.4,
+  });
 }
 
 function startWicketAnimation(hitX, hitY) {
   wicketAnim.active = true;
   wicketAnim.timer = 1.1;
   wicketAnim.pieces = [];
-  const stumpBase = project(0.925, 0);
-  const s = lerp(0.58, 1.18, 0.925);
+  const stumpBase = project(STUMP_PROGRESS, 0);
+  const s = stumpBase.scale;
   const spacing = 11 * s;
   const stumpH = 40 * s;
   const parts = [
@@ -395,8 +682,24 @@ function startWicketAnimation(hitX, hitY) {
   addImpact(hitX, hitY, 8, "255,70,70");
 }
 
+// Now that height is real, "would have hit" means all three dimensions: far
+// enough down the pitch, straight enough, AND under the top of the stumps. A
+// bouncer that beats you sails over — it can't bowl you, and it can't be LBW.
+const STUMP_TOP = 1.0;   // in stump-heights, by definition
+const PAD_TOP   = 0.62;  // above this the ball is missing the pads
+
 function wouldHitStumps(ballObj) {
-  return ballObj.t >= 0.935 && Math.abs(ballObj.worldLateral) <= 11;
+  return ballObj.t >= 0.935
+      && Math.abs(ballObj.worldLateral) <= 11
+      && ballHeight(ballObj.type, STUMP_PROGRESS) <= STUMP_TOP;
+}
+
+// Bowled or LBW? If the batsman threw the bat at it and the ball was low
+// enough to strike the pad on the way through, the pad got there first.
+// Leave it alone, or get beaten by one above pad height, and it's your stumps.
+function dismissalKind(played) {
+  const h = ballHeight(ball.type, STUMP_PROGRESS);
+  return played && h <= PAD_TOP ? "lbw" : "bowled";
 }
 
 function computeTiming(pressTime, type) {
@@ -423,8 +726,7 @@ function judgeShot(side) {
     // Wrong side: timing good enough for 2+ still nicks a single, but no
     // boundary scoring. Derived from TIERS so it tracks the run cascade.
     if (tierForScore(timing.score).runs >= 2) {
-      resolveRuns(1, "Wrong side · nicked for 1");
-      launchHit(side, timing.score / 100, 1, true);
+      resolveConnected(side, 1, "Wrong side · nicked for 1");
     } else {
       ball.pendingResult = "miss";
       ball.pendingText = "Wrong side";
@@ -444,8 +746,24 @@ function judgeShot(side) {
     ball.pendingText = tier.text;
     return;
   }
-  resolveRuns(tier.runs, tier.text);
-  launchHit(side, timing.score / 100, tier.runs, tier.runs <= 2);
+
+  resolveConnected(side, tier.runs, tier.text);
+}
+
+// The bat connected. Where it lands decides whether it's runs or a catch — a
+// mistime drops short and square, which is exactly where the ring is standing,
+// while a well-struck one carries over them. Nothing is rolled: the shot flies
+// to a real spot and is caught only if somebody is there.
+function resolveConnected(side, runs, text) {
+  const landing = shotLanding(side, runs);
+  launchHit(runs, runs <= 2, landing);
+  const fielder = landing.dist < 1.0 ? fielderAt(landing) : null;
+  if (fielder) {
+    ball.caughtBy = fielder;                              // taken on arrival
+    ball.catchAt = fieldPos(fielder.angle, fielder.dist);
+    return;
+  }
+  resolveRuns(runs, text);
 }
 
 function rotateStrike() {
@@ -474,7 +792,15 @@ function resolveRuns(runs, text) {
   maybeFinish();
 }
 
-function resolveWicket(text, hitX, hitY) {
+// Every way of losing your wicket funnels through here. `kind` only changes
+// the presentation — the stumps explode when they were actually hit.
+const DISMISSAL_BANNER = {
+  bowled: "BOWLED",
+  lbw:    "LBW",
+  caught: "CAUGHT",
+};
+
+function resolveWicket(text, hitX, hitY, kind = "bowled") {
   GAME.wickets += 1;
   GAME.balls += 1;
   GAME.lastBallText = `WICKET · ${text}`;
@@ -482,12 +808,14 @@ function resolveWicket(text, hitX, hitY) {
   GAME.currentOverBalls.push("W");
   GAME.batterBalls[GAME.strikerIdx] += 1;
   GAME.battedOut[GAME.strikerIdx]    = true;
+  GAME.dismissals[GAME.strikerIdx]   = kind;
   GAME.strikerIdx     = GAME.nextBatsmanIdx;
   GAME.nextBatsmanIdx += 1;
   if (GAME.balls % 6 === 0) rotateStrike();  // end of over after wicket
   updateHud();
-  postMessage("BOWLED", "#ff9d9d", 1.2);
-  startWicketAnimation(hitX, hitY);
+  postMessage(DISMISSAL_BANNER[kind], "#ff9d9d", 1.3);
+  if (kind === "bowled") startWicketAnimation(hitX, hitY);
+  else                   addImpact(hitX, hitY, 14, "255,120,120");
   ball = null;
   spawnCooldown = 1.15;
   maybeFinish();
@@ -500,12 +828,19 @@ function resolveWicket(text, hitX, hitY) {
 // answered "no", because the ball was still halfway up the pitch.
 function resolveMiss(text, played = true) {
   if (wouldHitStumps(ball)) {
-    resolveWicket(`${text} · bowled`, ball.x, ball.y);
+    const kind = dismissalKind(played);
+    const how  = kind === "lbw" ? "struck on the pad" : "bowled";
+    resolveWicket(`${text} · ${how}`, ball.x, ball.y, kind);
   } else {
     resolveRuns(0, `${text} · ${played ? "beaten" : "dot ball"}`);
     ball = null;
     spawnCooldown = 0.92;
   }
+}
+
+// A connected shot that dropped straight to a fielder.
+function resolveCaught(fielder, hitX, hitY) {
+  resolveWicket(`Caught at ${fielder.name}`, hitX, hitY, "caught");
 }
 
 function maybeFinish() {
@@ -532,20 +867,24 @@ function showFinishOverlay() {
   overlay.classList.add("show");
 }
 
-function launchHit(side, quality, runs, grounded) {
+// Send the ball to where shotLanding() said it goes, so what you watch and
+// what the scorebook says are the same event. Flight time is fixed and the
+// arc is solved from it, which keeps a lofted mistime hanging long enough to
+// be caught.
+function launchHit(runs, grounded, landing) {
   if (!ball) return;
   ball.hit = true;
-  const sideDir = side === "leg" ? -1 : 1;
-  const lift = runs === 6 ? rand(1.05, 1.28) : runs === 4 ? rand(0.72, 0.92) : rand(0.20, 0.45);
-  const power = lerp(900, 1600, quality) * (runs === 6 ? 1.22 : runs === 4 ? 1.05 : 0.72);
-  ball.vx = Math.cos(lift) * power * sideDir;
-  ball.vy = -Math.sin(lift) * power * (grounded ? 0.58 : 0.92);
-  ball.gravity = runs === 6 ? 480 : runs === 4 ? 680 : 1260;
-  ball.drag   = runs === 6 ? 0.68 : runs === 4 ? 0.72 : 0.52;
-  ball.life   = runs === 6 ? 4.2 : runs === 4 ? 3.2 : 1.25;
+  const target = fieldPos(landing.angle, Math.min(landing.dist, 1.12));
+  const flight = grounded ? 0.72 : lerp(0.95, 1.5, clamp(landing.dist, 0, 1));
+  ball.vx = (target.x - ball.x) / flight;
+  ball.gravity = grounded ? 1500 : 900;
+  // vy solved so the ball reaches target.y exactly at t = flight
+  ball.vy = (target.y - ball.y) / flight - 0.5 * ball.gravity * flight;
+  ball.drag = 1;
+  ball.life = flight;
   if (runs >= 4) {
     addConfetti(ball.x, ball.y - 10, runs === 6 ? 28 : 16);
-    addFieldMarker(side, power, runs);
+    addFieldMarker(target, runs);
   }
 }
 
@@ -585,6 +924,12 @@ function updateBall(dt) {
     ball.y += ball.vy * dt * drag;
     ball.seamRot += 16 * dt;
     addTrail(ball.x, ball.y, 7);
+    // The catch is taken at the moment the ball reaches the fielder, so you
+    // watch it hang there before it goes into the hands.
+    if (ball.caughtBy && ball.life <= 0 && GAME.state === "playing") {
+      resolveCaught(ball.caughtBy, ball.catchAt.x, ball.catchAt.y);
+      return;
+    }
     if (ball.life <= 0 || ball.x < -200 || ball.x > W + 200 || ball.y > H + 120) {
       ball = null;
       spawnCooldown = 1.0;
@@ -597,31 +942,26 @@ function updateBall(dt) {
   ball.t = clamp(ball.elapsed / fullTravelTime, 0, 1.12);
 
   const p = clamp(ball.t, 0, 1.1);
-  const swing = Math.sin(Math.min(p, ball.type.length) * Math.PI) * ball.type.swingCurve;
+  // Lateral movement accrues smoothly across the flight, so `swingCurve` IS
+  // the deviation the ball arrives with — nothing to do with where it pitches.
+  const swing = ball.type.swingCurve * easeInOutSine(clamp(p, 0, 1));
   ball.worldLateral = lerp(ball.startLateral, ball.targetLateral, p) + swing;
+  ball.height = ballHeight(ball.type, p);
 
-  const pos = project(p, ball.worldLateral);
+  const pos = project(p, ball.worldLateral, ball.height);
   ball.x = pos.x;
   ball.y = pos.y;
-  ball.radius = lerp(6.7, 13.8, clamp(p, 0, 1));
-  ball.shadowAlpha = lerp(0.14, 0.34, clamp(p, 0, 1));
+  ball.groundY = pos.groundY;
+  ball.radius = lerp(5.4, 14.2, depthT(p));
 
-  let arc = 0;
-  if (p <= ball.type.length) {
-    const pre = p / Math.max(ball.type.length, 0.001);
-    arc = -Math.sin(pre * Math.PI) * 15;
-  } else {
-    const post = (p - ball.type.length) / Math.max(1 - ball.type.length, 0.001);
-    arc = Math.sin(post * Math.PI * 0.86) * ball.type.bounceLift;
-  }
-  ball.y += arc;
   ball.seamRot += 15 * dt;
   addTrail(ball.x, ball.y, ball.radius * 0.55);
 
   if (!ball.justBounced && p >= ball.type.length) {
     ball.justBounced = true;
-    addImpact(ball.x, project(ball.type.length, ball.worldLateral).y + 4, 12, "225,190,140");
-    postMessage("BOUNCE", "#ffffff", 0.38);
+    const spot = project(ball.type.length, ball.worldLateral);
+    addImpact(spot.x, spot.groundY, 14, "214,176,124");
+    GAME.pitchMarks.push({ x: spot.x, y: spot.groundY, r: ball.radius * 0.9, life: 2.2, maxLife: 2.2 });
   }
 
   if (ball.elapsed > fullTravelTime + 0.02) {
@@ -662,6 +1002,10 @@ function updateEffects(dt) {
     const f = GAME.fieldMarkers[i];
     f.life -= dt; f.y -= 24 * dt;
     if (f.life <= 0) GAME.fieldMarkers.splice(i, 1);
+  }
+  for (let i = GAME.pitchMarks.length - 1; i >= 0; i--) {
+    GAME.pitchMarks[i].life -= dt;
+    if (GAME.pitchMarks[i].life <= 0) GAME.pitchMarks.splice(i, 1);
   }
   if (wicketAnim.active) {
     wicketAnim.timer -= dt;
@@ -768,7 +1112,21 @@ function drawPitch() {
     const p = i / 9; const a = project(p, -100); const b = project(p, 100);
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
   }
-  drawCrease(0.11); drawCrease(0.925);
+  drawCrease(0.11); drawCrease(STUMP_PROGRESS);
+}
+
+// A scuff where the ball pitched — lingers a moment so you can see the length
+// the bowler is hitting.
+function drawPitchMarks() {
+  for (const m of GAME.pitchMarks) {
+    ctx.save();
+    ctx.globalAlpha = clamp(m.life / m.maxLife, 0, 1) * 0.4;
+    ctx.fillStyle = "#6b4a24";
+    ctx.beginPath();
+    ctx.ellipse(m.x, m.y, m.r * 1.5, m.r * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 function drawCrease(progress) {
@@ -781,7 +1139,7 @@ function drawCrease(progress) {
 
 function drawStaticWickets(progress, scaleMul = 1) {
   const p = project(progress, 0);
-  const s = lerp(0.58, 1.18, progress) * scaleMul;
+  const s = p.scale * scaleMul;
   const h = 40 * s;
   const spacing = 11 * s;
   ctx.strokeStyle = "#f0dfc0";
@@ -807,6 +1165,29 @@ function drawAnimatedWickets() {
   }
 }
 
+function drawFielders() {
+  for (const f of FIELDERS) {
+    const pos = fieldPos(f.angle, f.dist);
+    const s = pos.scale;
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.scale(s, s);
+    ctx.globalAlpha = 0.94;
+    // shadow
+    ctx.fillStyle = "rgba(0,0,0,0.18)";
+    ctx.beginPath(); ctx.ellipse(0, 2, 13, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#12222f"; ctx.lineWidth = 5; ctx.lineCap = "round";
+    ctx.fillStyle = "#f2c59d";
+    ctx.beginPath(); ctx.arc(0, -44, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = bowlingTeam().color;
+    ctx.fillRect(-8, -34, 16, 22);
+    ctx.beginPath();
+    ctx.moveTo(0, -12); ctx.lineTo(-7, 0);
+    ctx.moveTo(0, -12); ctx.lineTo(7, 0); ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function drawBowler() {
   const run = ball ? easeInOutSine(clamp(ball.t * 0.82, 0, 1)) : easeInOutSine(clamp(1 - spawnCooldown / 1.05, 0, 1));
   const x = pitch.centerX + Math.sin(performance.now() / 180) * 4;
@@ -828,7 +1209,7 @@ function drawBowler() {
 
 function drawBatsman() {
   const x = striker.x;
-  const y = striker.y + Math.sin(striker.poseTime) * 1.5;
+  const y = project(BAT_PROGRESS).groundY + Math.sin(striker.poseTime) * 1.5;
   let batAngle = -0.58, bodyLean = 0, frontStep = 0;
   if (striker.swingSide === "leg") {
     const t = 1 - clamp(striker.swingTimer / 0.34, 0, 1);
@@ -863,10 +1244,20 @@ function drawBall() {
     ctx.fillStyle = `rgba(255,255,255,${a})`;
     ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.save();
-  ctx.globalAlpha = ball.shadowAlpha; ctx.fillStyle = "#000";
-  ctx.beginPath(); ctx.ellipse(ball.x + 4, Math.min(ball.y + ball.radius * 1.55, H - 30), ball.radius * 2.15, ball.radius * 0.92, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
+  // Ground shadow. It sits on the turf directly under the ball, so the gap
+  // that opens between ball and shadow is what reads as height — and the two
+  // meeting is what reads as the bounce.
+  if (!ball.hit && ball.groundY !== undefined) {
+    const lift = Math.max(0, ball.groundY - ball.y);
+    const spread = 1 + lift / 150;
+    ctx.save();
+    ctx.globalAlpha = clamp(0.42 - lift / 520, 0.08, 0.42);
+    ctx.fillStyle = "#000";
+    ctx.beginPath();
+    ctx.ellipse(ball.x, ball.groundY, ball.radius * 1.45 * spread, ball.radius * 0.52 * spread, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.save(); ctx.translate(ball.x, ball.y); ctx.rotate(ball.seamRot);
   const grad = ctx.createRadialGradient(-2, -3, 2, 0, 0, ball.radius * 1.35);
   grad.addColorStop(0, ball.type.color1); grad.addColorStop(1, ball.type.color2);
@@ -1046,9 +1437,11 @@ function drawScene() {
   drawStands();
   drawOutfield();
   drawShotZones();
+  drawFielders();
   drawPitch();
+  drawPitchMarks();
   drawStaticWickets(0.11, 0.74);
-  if (!wicketAnim.active) drawStaticWickets(0.925, 1);
+  if (!wicketAnim.active) drawStaticWickets(STUMP_PROGRESS, 1);
   drawAnimatedWickets();
   drawBowler();
   drawEffects();

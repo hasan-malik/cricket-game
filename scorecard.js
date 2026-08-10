@@ -40,10 +40,11 @@ function showScorecardPanel(result = null) {
       `</tr>`;
     }
 
+    const howOut = GAME.dismissals[i] || "out";
     return `<tr class="sc-row${isOut ? " sc-out" : ""}">` +
       `<td class="sc-name">` +
         `${escapeHtml(p.name)}` +
-        (isOut             ? `<span class="sc-badge-out">out</span>` : "") +
+        (isOut             ? `<span class="sc-badge-out">${howOut}</span>` : "") +
         (isStriker && !isOut ? `<span class="sc-striker-mark">*</span>` : "") +
       `</td>` +
       `<td class="sc-num">${GAME.batterRuns[i]}</td>` +
