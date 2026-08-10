@@ -260,6 +260,79 @@ button {
 }
 .panel-actions > button { flex: 1; }
 
+/* Team steppers — same flex geometry as .panel-actions, so each picker lands
+   exactly under the button above it. The VS is absolutely positioned into the
+   10px gap so it costs no layout width. */
+.team-pickers {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+.team-picker {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  min-height: 49px;              /* matches .btn-secondary's rendered height */
+  padding: 0 44px;               /* symmetric, so the name centres on the whole
+                                    panel like the button labels above, while
+                                    still reserving room for the arrows */
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.picker-name {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 1rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.picker-arrows {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.picker-arrow {
+  width: 34px;
+  height: 19px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.5rem;
+  line-height: 1;
+  border-radius: 7px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.07);
+  transition: background 0.15s, color 0.15s;
+}
+.picker-arrow:hover { background: rgba(255, 255, 255, 0.18); color: var(--text); }
+.picker-arrow:active { background: rgba(255, 255, 255, 0.28); }
+
+.vs-badge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  padding: 3px 5px;
+  font-size: 0.56rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  background: #0b1523;
+  border-radius: 7px;
+}
+
 /* Secondary (ghost) button — used in panel-actions and team back button */
 .btn-secondary {
   padding: 14px 18px;

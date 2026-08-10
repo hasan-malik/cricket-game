@@ -22,6 +22,9 @@ function escapeHtml(str) {
 
 function showIntroPanel() {
   _panel.innerHTML = _introPanelHTML;
+  // The snapshot holds index.html's placeholder team names, so repaint the
+  // live selection over them.
+  renderTeamPickers();
 }
 
 function showTeamPanel() {

@@ -17,13 +17,49 @@ const targetLabelEl   = document.getElementById("targetLabelEl");
 const W = canvas.width;
 const H = canvas.height;
 
-const battingTeamName  = "IND";
-const bowlingTeamName  = "PAK";
-const battingTeamColor = "#214e8a";
-const bowlingTeamColor = "#1e6b35";
+// The sides you can pick from, strongest first. `code` is the HUD label,
+// `color` is the jersey the canvas paints on the batsman and bowler.
+const TEAMS = [
+  { code: "IND", name: "India",        color: "#2f6fd0" },
+  { code: "AUS", name: "Australia",    color: "#f2c200" },
+  { code: "ENG", name: "England",      color: "#16305c" },
+  { code: "PAK", name: "Pakistan",     color: "#1e6b35" },
+  { code: "NZ",  name: "New Zealand",  color: "#1c1c1c" },
+  { code: "SA",  name: "South Africa", color: "#0f9d58" },
+  { code: "SL",  name: "Sri Lanka",    color: "#214e8a" },
+  { code: "BAN", name: "Bangladesh",   color: "#00694a" },
+  { code: "WI",  name: "West Indies",  color: "#7a1f2b" },
+  { code: "AFG", name: "Afghanistan",  color: "#5aa9e6" },
+  { code: "ZIM", name: "Zimbabwe",     color: "#c8102e" },
+  { code: "IRE", name: "Ireland",      color: "#2ecc71" },
+];
 
-scoreLabelEl.textContent  = battingTeamName;
-targetLabelEl.textContent = bowlingTeamName;
+// Indices into TEAMS. cycleTeam() is the only thing that writes these, and it
+// never lets them land on the same side.
+const MATCH = { battingIdx: 0, bowlingIdx: 3 };   // India vs Pakistan
+
+const battingTeam = () => TEAMS[MATCH.battingIdx];
+const bowlingTeam = () => TEAMS[MATCH.bowlingIdx];
+
+// Step one picker by `dir`, hopping over whichever side the other picker holds.
+function cycleTeam(which, dir) {
+  const key   = which === "batting" ? "battingIdx" : "bowlingIdx";
+  const taken = which === "batting" ? MATCH.bowlingIdx : MATCH.battingIdx;
+  let i = MATCH[key];
+  do { i = (i + dir + TEAMS.length) % TEAMS.length; } while (i === taken);
+  MATCH[key] = i;
+  renderTeamPickers();
+  updateHud();
+}
+
+// Paint the current selection into the intro panel. No-ops when that panel
+// isn't on screen (the overlay is shared with the team list and scorecard).
+function renderTeamPickers() {
+  for (const [which, team] of [["batting", battingTeam()], ["bowling", bowlingTeam()]]) {
+    const nameEl = document.getElementById(`${which}TeamName`);
+    if (nameEl) nameEl.textContent = team.name;
+  }
+}
 
 const GAME = {
   maxBalls: 30,
@@ -202,6 +238,8 @@ function project(progress, lateral = 0) {
 }
 
 function updateHud() {
+  scoreLabelEl.textContent  = battingTeam().code;
+  targetLabelEl.textContent = bowlingTeam().code;
   scoreValue.textContent = `${GAME.score}/${GAME.wickets}`;
   oversValue.textContent = `${toOvers(GAME.balls)} (${toOvers(GAME.maxBalls)})`;
   ballsValue.textContent = GAME.state === "menu" ? "–/–" : `${GAME.otherTeamScore}/${GAME.otherTeamWickets}`;
@@ -777,7 +815,7 @@ function drawBowler() {
   const arm = ball ? Math.sin(Math.min(ball.t * 3.2, 1) * Math.PI * 1.06) : 0;
   ctx.strokeStyle = "#102235"; ctx.lineWidth = 8; ctx.lineCap = "round";
   ctx.fillStyle = "#f2c59d"; ctx.beginPath(); ctx.arc(0, -58, 16, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = bowlingTeamColor; ctx.fillRect(-15, -40, 30, 50);
+  ctx.fillStyle = bowlingTeam().color; ctx.fillRect(-15, -40, 30, 50);
   ctx.beginPath(); ctx.moveTo(0, -40); ctx.lineTo(0, 10); ctx.stroke();
   ctx.beginPath();
   ctx.moveTo(0, -28); ctx.lineTo(-28, -10 + Math.sin(performance.now() / 140) * 7);
@@ -802,7 +840,7 @@ function drawBatsman() {
   ctx.save(); ctx.translate(x, y);
   ctx.strokeStyle = "#13263b"; ctx.lineWidth = 9; ctx.lineCap = "round";
   ctx.fillStyle = "#efc39a"; ctx.beginPath(); ctx.arc(0, -86, 16, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = battingTeamColor; ctx.fillRect(-20, -70, 40, 48);
+  ctx.fillStyle = battingTeam().color; ctx.fillRect(-20, -70, 40, 48);
   ctx.beginPath(); ctx.moveTo(0, -56); ctx.lineTo(bodyLean * 0.2, -12); ctx.stroke();
   ctx.beginPath();
   ctx.moveTo(0, -50); ctx.lineTo(-22 + bodyLean * 0.15, -18);
@@ -989,7 +1027,7 @@ function drawVersionTag() {
   ctx.textAlign = "center";
   ctx.font = "700 13px Inter, sans-serif";
   ctx.fillStyle = "rgba(247,250,252,0.45)";
-  ctx.fillText("v27", W / 2, H - 22);
+  ctx.fillText("v28", W / 2, H - 22);
   ctx.restore();
 }
 
@@ -1092,7 +1130,12 @@ overlay.addEventListener("click", e => {
   if (id === "teamBackBtn")                           showIntroPanel();
   if (id === "restartBtn")                            resetGame();
   if (id === "resumeBtn")                             togglePause();
+  if (id === "battingTeamUp")                         cycleTeam("batting", -1);
+  if (id === "battingTeamDown")                       cycleTeam("batting", +1);
+  if (id === "bowlingTeamUp")                         cycleTeam("bowling", -1);
+  if (id === "bowlingTeamDown")                       cycleTeam("bowling", +1);
 });
 
+renderTeamPickers();
 updateHud();
 requestAnimationFrame(loop);
