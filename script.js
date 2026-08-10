@@ -97,13 +97,15 @@ const GAME = {
   dismissals:  [null, null, null, null, null],
 };
 
+// The pitch lies on the outfield, entirely below the boundary rope at y=308 —
+// its far end must never ride up into the stands.
 const pitch = {
-  topY: 196,
+  topY: 356,
   bottomY: 712,
   centerX: W / 2,
-  widthTop: 88,
+  widthTop: 74,
   widthBottom: 372,
-  bowlerY: 176,
+  bowlerY: 350,
 };
 
 // Where things sit along the pitch. 0 = release, 1 = the keeper's gloves.
@@ -1190,9 +1192,12 @@ function drawFielders() {
 
 function drawBowler() {
   const run = ball ? easeInOutSine(clamp(ball.t * 0.82, 0, 1)) : easeInOutSine(clamp(1 - spawnCooldown / 1.05, 0, 1));
+  // Perspective size at the bowler's end. Without this he is drawn nearly
+  // full height twenty metres away and looms over the crowd.
+  const s = project(0.02).scale;
   const x = pitch.centerX + Math.sin(performance.now() / 180) * 4;
-  const y = pitch.bowlerY + run * 18;
-  ctx.save(); ctx.translate(x, y); ctx.scale(0.84, 0.84);
+  const y = pitch.bowlerY + run * 18 * s;
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
   const arm = ball ? Math.sin(Math.min(ball.t * 3.2, 1) * Math.PI * 1.06) : 0;
   ctx.strokeStyle = "#102235"; ctx.lineWidth = 8; ctx.lineCap = "round";
   ctx.fillStyle = "#f2c59d"; ctx.beginPath(); ctx.arc(0, -58, 16, 0, Math.PI * 2); ctx.fill();
@@ -1440,7 +1445,7 @@ function drawScene() {
   drawFielders();
   drawPitch();
   drawPitchMarks();
-  drawStaticWickets(0.11, 0.74);
+  drawStaticWickets(0.11);
   if (!wicketAnim.active) drawStaticWickets(STUMP_PROGRESS, 1);
   drawAnimatedWickets();
   drawBowler();
