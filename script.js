@@ -217,6 +217,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.5,
     scoringWindow: 0.48,
     swingCurve: -130,
+    airShare: 0.9,
     bounceLift: 30,
     length: 0.64,
     color1: "#ef5350", color2: "#8d1010",
@@ -229,6 +230,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.51,
     scoringWindow: 0.48,
     swingCurve: 130,
+    airShare: 0.9,
     bounceLift: 30,
     length: 0.64,
     color1: "#ef5350", color2: "#8d1010",
@@ -241,6 +243,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.43,
     scoringWindow: 0.35,
     swingCurve: 20,
+    airShare: 0.65,
     bounceLift: 6,
     length: 0.8,
     color1: "#ff7b54", color2: "#92211d",
@@ -253,6 +256,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.56,
     scoringWindow: 0.48,
     swingCurve: 60,
+    airShare: 0.5,
     bounceLift: 61,
     length: 0.44,
     color1: "#ff5c5c", color2: "#7a0d0d",
@@ -265,6 +269,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.48,
     scoringWindow: 0.38,
     swingCurve: -160,
+    airShare: 0.92,
     bounceLift: 16,
     length: 0.74,
     color1: "#b4463c", color2: "#5a0f0f",
@@ -277,6 +282,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.55,
     scoringWindow: 0.44,
     swingCurve: -85,
+    airShare: 0.14,
     bounceLift: 42,
     length: 0.62,
     color1: "#d9584f", color2: "#6e1414",
@@ -289,6 +295,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.56,
     scoringWindow: 0.44,
     swingCurve: 85,
+    airShare: 0.14,
     bounceLift: 42,
     length: 0.62,
     color1: "#d9584f", color2: "#6e1414",
@@ -301,6 +308,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.66,
     scoringWindow: 0.46,
     swingCurve: 50,
+    airShare: 0.72,
     bounceLift: 39,
     length: 0.56,
     color1: "#ef5350", color2: "#8d1010",
@@ -332,6 +340,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.76,
     scoringWindow: 0.52,
     swingCurve: -165,
+    airShare: 0.18,
     bounceLift: 20,
     length: 0.66,
     color1: "#b5603c", color2: "#5c2410",
@@ -344,6 +353,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.78,
     scoringWindow: 0.52,
     swingCurve: 175,
+    airShare: 0.18,
     bounceLift: 20,
     length: 0.65,
     color1: "#c06a42", color2: "#63290f",
@@ -356,6 +366,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.8,
     scoringWindow: 0.5,
     swingCurve: -155,
+    airShare: 0.2,
     bounceLift: 19,
     length: 0.68,
     color1: "#a85838", color2: "#55210e",
@@ -368,6 +379,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.79,
     scoringWindow: 0.5,
     swingCurve: 155,
+    airShare: 0.2,
     bounceLift: 19,
     length: 0.67,
     color1: "#bd6f4a", color2: "#612a12",
@@ -380,6 +392,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.74,
     scoringWindow: 0.54,
     swingCurve: 24,
+    airShare: 0.35,
     bounceLift: 35,
     length: 0.7,
     color1: "#c9784e", color2: "#6b2f14",
@@ -392,6 +405,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.75,
     scoringWindow: 0.5,
     swingCurve: 28,
+    airShare: 0.6,
     bounceLift: 14,
     length: 0.72,
     color1: "#ad5c3a", color2: "#58230f",
@@ -404,6 +418,7 @@ const DELIVERY_TYPES = [
     idealTime: 0.82,
     scoringWindow: 0.48,
     swingCurve: 165,
+    airShare: 0.16,
     bounceLift: 19,
     length: 0.64,
     color1: "#b26449", color2: "#5a2612",
@@ -426,12 +441,15 @@ const DELIVERY_TYPES = [
 // Real-time width of a tier = (100 − minScore)/100 × scoringWindow × 2,
 // so it scales per delivery: the yorker's 0.35s window is tighter than the
 // 0.48s of the others at every tier.
+// `label` is the compact tag on the timing meter, `banner` the big flash across
+// the middle of the screen. A dot gets no banner at all — you don't celebrate
+// missing it — which is why banner is null rather than empty.
 const TIERS = [
-  { runs: 6, minScore: 93, banner: "SIX!", text: "Perfectly timed", color: "#ffe58a", band: "rgba(255,229,138,0.78)" },
-  { runs: 4, minScore: 82, banner: "FOUR!", text: "Timed sweetly",   color: "#97f4b8", band: "rgba(151,244,184,0.50)" },
-  { runs: 2, minScore: 62, banner: "2",     text: "Decent timing",   color: "#ffb450", band: "rgba(255,180,80,0.45)" },
-  { runs: 1, minScore: 30, banner: "1",     text: "Mistimed single", color: "#ff8a5c", band: "rgba(255,138,92,0.42)" },
-  { runs: 0, minScore: 0,  banner: "DOT",   text: "Poor timing",     color: "#ff6464", band: "rgba(255,100,100,0.55)" },
+  { runs: 6, minScore: 93, label: "6",   banner: "SIX!",   text: "Perfectly timed", color: "#ffe58a", band: "rgba(255,229,138,0.78)" },
+  { runs: 4, minScore: 82, label: "4",   banner: "FOUR!",  text: "Timed sweetly",   color: "#97f4b8", band: "rgba(151,244,184,0.50)" },
+  { runs: 2, minScore: 62, label: "2",   banner: "DOUBLE", text: "Decent timing",   color: "#ffb450", band: "rgba(255,180,80,0.45)" },
+  { runs: 1, minScore: 30, label: "1",   banner: "SINGLE", text: "Mistimed single", color: "#ff8a5c", band: "rgba(255,138,92,0.42)" },
+  { runs: 0, minScore: 0,  label: "DOT", banner: null,     text: "Poor timing",     color: "#ff6464", band: "rgba(255,100,100,0.55)" },
 ];
 
 // Banner for a run value, derived from TIERS so there is no second copy of
@@ -439,12 +457,15 @@ const TIERS = [
 const RUN_BANNER = Object.fromEntries(TIERS.map(t => [t.runs, t.banner]));
 
 // Playing down the wrong line is the one outcome timing does not decide, so it
-// gets its own wording — declared once, used by both the banner and the log.
+// gets its own wording — declared once, used by the banner, the log and the
+// meter. The banner only fires in practice mode: outside it, working out that
+// you read the ball wrong is the game.
 const WRONG_SIDE = {
-  banner:   "WRONG SIDE",
-  text:     "Wrong side · nicked for 1",
-  missText: "Wrong side",   // when the timing was too poor to even nick it
-  color:  "#9fb0c0",     // the meter marker greys out; your timing wasn't the problem
+  banner:    "WRONG SIDE",
+  text:      "Wrong side · nicked for 1",     // practice mode: say it plainly
+  blindText: "Nicked for a single",           // outside it: no free hint
+  missText:  "Wrong side",   // when the timing was too poor to even nick it
+  color:     "#9fb0c0",      // marker greys out; your timing wasn't the problem
 };
 
 // |offsetNorm| edges for each tier. Since score = (1 − |offsetNorm|) × 100,
@@ -555,14 +576,23 @@ function releaseVelocity(type) {
 // side of middle, so the share of balls that threaten them is 11/spread —
 // spinners are far more accurate, which is what makes missing one so costly.
 const AIM_SPREAD = { pace: 27.5, spin: 15.5 };   // -> 40% pace, 71% spin
-const AIR_SHARE  = 0.35;  // fraction of the movement that happens pre-bounce
+// How much of the movement happens through the air rather than off the pitch.
+// This is what separates a swinger from a cutter: a swinger hoops on the way
+// down and then holds its line off the deck, while a cutter or a spinner
+// arrives straight and spits sideways the instant it lands. Per delivery via
+// `airShare`; this is only the fallback.
+const AIR_SHARE = 0.35;
 
 function lateralAt(b, p) {
   const L = b.type.length;
   // A full toss never pitches, so there is no kick — all of it drifts.
   if (L >= 1) return b.aim - b.type.swingCurve * (1 - easeInOutSine(clamp(p, 0, 1)));
-  const air = easeInOutSine(clamp(p / L, 0, 1)) * AIR_SHARE;
-  const off = easeOutCubic(clamp((p - L) / (1 - L), 0, 1)) * (1 - AIR_SHARE);
+  const share = b.type.airShare ?? AIR_SHARE;
+  // Swing accelerates: the ball tracks close to straight out of the hand and
+  // hooks late, rather than drifting evenly the whole way down. Without this
+  // a big swinger leaves the bowler's hand already yards wide of him.
+  const air = Math.pow(clamp(p / L, 0, 1), 2.2) * share;
+  const off = easeOutCubic(clamp((p - L) / (1 - L), 0, 1)) * (1 - share);
   return b.aim - b.type.swingCurve * (1 - air - off);
 }
 
@@ -798,7 +828,11 @@ function judgeShot(side) {
     // Wrong side: timing good enough for 2+ still nicks a single, but no
     // boundary scoring. Derived from TIERS so it tracks the run cascade.
     if (tierForScore(timing.score).runs >= 2) {
-      resolveConnected(side, 1, WRONG_SIDE.text, WRONG_SIDE.banner);
+      // Naming the mistake is a practice-mode aid. Blind, you just get a single
+      // and have to work out why for yourself.
+      resolveConnected(side, 1,
+        GAME.practiceMode ? WRONG_SIDE.text   : WRONG_SIDE.blindText,
+        GAME.practiceMode ? WRONG_SIDE.banner : undefined);
     } else {
       ball.pendingResult = "miss";
       ball.pendingText = WRONG_SIDE.missText;
@@ -858,7 +892,9 @@ function resolveRuns(runs, text, banner) {
   if (GAME.balls % 6 === 0) rotateStrike();  // end of over always rotates
   updateHud();
   const tier = TIERS.find(t => t.runs === runs);
-  postMessage(banner ?? RUN_BANNER[runs] ?? String(runs),
+  // A null banner (the dot tier) flashes nothing, but still runs the timer so
+  // the explanation line underneath gets its moment.
+  postMessage(banner ?? RUN_BANNER[runs] ?? "",
               banner ? WRONG_SIDE.color : (tier?.color ?? "#f5f7fb"),
               runs >= 4 ? 1.2 : 0.9);
   maybeFinish();
@@ -1416,11 +1452,13 @@ function drawDeliveryBadge() {
 }
 
 function drawCenterText() {
-  if (GAME.messageTimer <= 0 || !GAME.message) return;
+  if (GAME.messageTimer <= 0) return;
   const a = clamp(GAME.messageTimer / 1.2, 0, 1);
   ctx.save(); ctx.globalAlpha = a; ctx.textAlign = "center";
-  ctx.font = "900 50px Inter, sans-serif"; ctx.fillStyle = GAME.messageColor;
-  ctx.fillText(GAME.message, W / 2, 136);
+  if (GAME.message) {
+    ctx.font = "900 50px Inter, sans-serif"; ctx.fillStyle = GAME.messageColor;
+    ctx.fillText(GAME.message, W / 2, 136);
+  }
   // Why it happened. This was already being written on every ball and then
   // thrown away, which is what made a perfectly timed 1 run so baffling.
   if (GAME.lastBallText) {
@@ -1483,7 +1521,7 @@ function drawTimingMeterRight() {
       ctx.font = "700 10px Inter, sans-serif";
       ctx.textAlign = "center";
       ctx.fillStyle = b.tier === TIERS[0] ? "#1a1a1a" : "rgba(247,250,252,0.85)";
-      ctx.fillText(b.tier.runs > 0 ? String(b.tier.runs) : b.tier.banner, cx, y + bh / 2 + 3.5);
+      ctx.fillText(b.tier.label, cx, y + bh / 2 + 3.5);
     }
   }
 
